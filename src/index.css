@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: #f6f3ee;
+  color: #1c1917;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes driftA {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(32px, -22px) scale(1.08); }
+}
+
+@keyframes driftB {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(-28px, 24px) scale(1.07); }
+}
+
+@keyframes driftC {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+  50% { transform: translate(18px, 16px) rotate(8deg); }
+}
+
+.blob-a {
+  animation: driftA 15s ease-in-out infinite;
+  transition: background 0.9s ease;
+}
+.blob-b {
+  animation: driftB 19s ease-in-out infinite;
+  transition: background 0.9s ease;
+}
+.blob-c {
+  animation: driftC 23s ease-in-out infinite;
+  transition: background 0.9s ease;
+}
+
+.glass-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.46) 100%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.74);
+  box-shadow:
+    0 10px 30px rgba(28, 25, 23, 0.055),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+
+.glass-card:hover {
+  box-shadow:
+    0 16px 38px rgba(28, 25, 23, 0.085),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.glass-card:active {
+  transform: scale(0.986);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 2px 10px rgba(28, 25, 23, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-dock {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 14px 36px rgba(28, 25, 23, 0.11),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.hairline {
+  border-color: rgba(28, 25, 23, 0.075);
+}
+
+.photo-zoom {
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.group:hover .photo-zoom {
+  transform: scale(1.035);
+}
+
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sheet-enter {
+  animation: sheetIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

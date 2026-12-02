@@ -1,0 +1,15 @@
+{
+  "name": "La Cocina — Manuel's Kitchen",
+  "short_name": "La Cocina",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ee",
+  "theme_color": "#f6f3ee",
+  "icons": [
+    {
+      "src": "/images/pabellon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

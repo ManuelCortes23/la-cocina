@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "la-cocina",
+  "account_id": "8598877589c175f0c8c9e267a637f6e9",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2025-02-24",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "cocina.manuernesto.co",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/mcp"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "la-cocina-db",
+      "database_id": "b7b30892-50e8-4466-a1ee-8ac8110e16ba"
+    }
+  ]
+}

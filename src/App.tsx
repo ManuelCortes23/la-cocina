@@ -1,0 +1,1077 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
+import { createIngredient, fetchKitchenState, updateStock } from './api';
+import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
+
+type Tab = 'recipes' | 'ingredients';
+type RecipeFilter = 'all' | 'recipe' | 'simple';
+type SortMode = 'percent' | 'missing';
+type IngView = 'impact' | 'category' | 'shopping' | 'have' | 'unused';
+
+const AURAS = {
+  recipes: {
+    a: 'radial-gradient(circle, rgba(253, 186, 116, 0.56) 0%, rgba(254, 215, 170, 0) 70%)',
+    b: 'radial-gradient(circle, rgba(251, 182, 206, 0.42) 0%, rgba(251, 182, 206, 0) 70%)',
+    c: 'radial-gradient(circle, rgba(167, 243, 208, 0.48) 0%, rgba(167, 243, 208, 0) 70%)',
+  },
+  ingredients: {
+    a: 'radial-gradient(circle, rgba(134, 239, 172, 0.50) 0%, rgba(134, 239, 172, 0) 70%)',
+    b: 'radial-gradient(circle, rgba(147, 197, 253, 0.44) 0%, rgba(147, 197, 253, 0) 70%)',
+    c: 'radial-gradient(circle, rgba(253, 224, 71, 0.34) 0%, rgba(253, 224, 71, 0) 70%)',
+  },
+};
+
+const CATEGORY_ORDER = ['Protein', 'Produce', 'Pantry', 'Dairy', 'Spices'];
+
+export default function App() {
+  const [data, setData] = useState<KitchenState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<Tab>('recipes');
+  const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('percent');
+  const [ingView, setIngView] = useState<IngView>('impact');
+  const [showStaples, setShowStaples] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const [pickedProtein, setPickedProtein] = useState<string | null>(null);
+  const [pickedCarb, setPickedCarb] = useState<string | null>(null);
+
+  const [openRecipeId, setOpenRecipeId] = useState<string | null>(null);
+  const [depleteOpen, setDepleteOpen] = useState(false);
+  const [depleteSelection, setDepleteSelection] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetchKitchenState()
+      .then((res) => {
+        setData(res);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load');
+        setLoading(false);
+      });
+  }, []);
+
+  // Keep phone screen awake while a recipe sheet is open
+  useEffect(() => {
+    if (!openRecipeId || !('wakeLock' in navigator)) return;
+    let sentinel: WakeLockSentinel | null = null;
+    let active = true;
+    navigator.wakeLock
+      .request('screen')
+      .then((s) => {
+        if (active) sentinel = s;
+        else s.release().catch(() => {});
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      sentinel?.release().catch(() => {});
+    };
+  }, [openRecipeId]);
+
+  const ingMap = useMemo(() => {
+    const m = new Map<string, Ingredient>();
+    for (const i of data?.ingredients ?? []) m.set(i.id, i);
+    return m;
+  }, [data]);
+
+  const openRecipe = useMemo(
+    () => data?.recipes.find((r) => r.id === openRecipeId) ?? null,
+    [data, openRecipeId]
+  );
+
+  const sortedRecipes = useMemo(() => {
+    if (!data) return [];
+    return [...data.recipes].sort((a, b) => {
+      if (sortMode === 'missing') {
+        if (a.missing_required !== b.missing_required) return a.missing_required - b.missing_required;
+        return b.completion_pct - a.completion_pct;
+      }
+      if (b.completion_pct !== a.completion_pct) return b.completion_pct - a.completion_pct;
+      return a.missing_required - b.missing_required;
+    });
+  }, [data, sortMode]);
+
+  async function handleToggleStock(id: string) {
+    const item = ingMap.get(id);
+    if (!item || !data) return;
+    const nextVal = !item.in_stock;
+
+    // Optimistic update on ingredients for instant tactile feel
+    setData({
+      ...data,
+      ingredients: data.ingredients.map((i) =>
+        i.id === id ? { ...i, in_stock: nextVal } : i
+      ),
+    });
+
+    try {
+      const fresh = await updateStock([{ id, in_stock: nextVal }]);
+      setData(fresh);
+    } catch {
+      const fresh = await fetchKitchenState().catch(() => null);
+      if (fresh) setData(fresh);
+    }
+  }
+
+  async function handleAddIngredient(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = search.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    try {
+      const fresh = await createIngredient({ name: trimmed, in_stock: true });
+      setData(fresh);
+      setSearch('');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function startMarkCooked(recipe: Recipe) {
+    const preselected: Record<string, boolean> = {};
+    for (const slot of recipe.slots) {
+      for (const ingId of slot.ingredient_ids) {
+        const ing = ingMap.get(ingId);
+        if (ing && ing.in_stock && ing.is_perishable && !ing.is_staple) {
+          preselected[ing.id] = true;
+        }
+      }
+    }
+    setDepleteSelection(preselected);
+    setDepleteOpen(true);
+  }
+
+  async function confirmMarkCooked() {
+    const updates = Object.entries(depleteSelection)
+      .filter(([, shouldDeplete]) => shouldDeplete)
+      .map(([id]) => ({ id, in_stock: false }));
+
+    setSaving(true);
+    try {
+      if (updates.length) {
+        const fresh = await updateStock(updates);
+        setData(fresh);
+      }
+      setDepleteOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const aura = tab === 'recipes' ? AURAS.recipes : AURAS.ingredients;
+
+  const readyTotal = useMemo(() => {
+    if (!data) return 0;
+    return (
+      data.recipes.filter((r) => r.completion_pct === 100).length +
+      (data.simple_dinner.ready ? 1 : 0)
+    );
+  }, [data]);
+
+  const unusedHaveCount = useMemo(() => {
+    if (!data) return 0;
+    return data.ingredients.filter((i) => i.in_stock && !i.is_staple && i.used_in.length === 0).length;
+  }, [data]);
+
+  return (
+    <div className="min-h-screen w-full relative overflow-x-hidden">
+      {/* Ambient Drifting Silk Wave Canvas */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div
+          className="blob-a absolute -top-24 -left-20 w-[26rem] h-[26rem] rounded-full blur-3xl opacity-80"
+          style={{ background: aura.a }}
+        />
+        <div
+          className="blob-b absolute top-44 -right-28 w-[30rem] h-[30rem] rounded-full blur-3xl opacity-75"
+          style={{ background: aura.b }}
+        />
+        <div
+          className="blob-c absolute -bottom-24 left-8 w-[26rem] h-[26rem] rounded-full blur-3xl opacity-75"
+          style={{ background: aura.c }}
+        />
+        <svg
+          className="absolute inset-0 w-full h-full opacity-[0.24]"
+          viewBox="0 0 800 1000"
+          preserveAspectRatio="none"
+          fill="none"
+        >
+          <path d="M-80 180 C 180 110, 420 270, 880 170" stroke="white" strokeWidth="1.6" />
+          <path d="M-80 250 C 220 330, 480 160, 880 265" stroke="white" strokeWidth="1.2" />
+          <path d="M-80 560 C 240 480, 520 640, 880 545" stroke="white" strokeWidth="1.5" />
+          <path d="M-80 640 C 260 720, 500 560, 880 650" stroke="white" strokeWidth="1.1" />
+          <path d="M-80 820 C 220 760, 560 880, 880 800" stroke="white" strokeWidth="1.2" />
+        </svg>
+      </div>
+
+      {/* Main Content Container */}
+      <main className="relative z-10 max-w-lg mx-auto px-5 pt-7 pb-32 min-h-screen">
+        {loading && (
+          <div className="pt-28 text-center space-y-2">
+            <div className="text-sm font-semibold text-[#1c1917]">Loading La Cocina...</div>
+            <div className="text-xs text-[#78716c]">Checking what's in your kitchen</div>
+          </div>
+        )}
+
+        {error && (
+          <div className="glass-card rounded-[26px] p-5 mt-12 text-center space-y-2">
+            <div className="text-sm font-semibold text-red-700">Couldn't load kitchen</div>
+            <div className="text-xs text-[#57534e]">{error}</div>
+          </div>
+        )}
+
+        {data && tab === 'recipes' && (
+          <div className="space-y-4">
+            {/* Header */}
+            <header className="space-y-3">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[#78716c]">La Cocina · Manuel's Kitchen</p>
+                  <h1 className="text-[28px] font-bold tracking-tight text-[#1c1917] leading-tight">
+                    What to Cook
+                  </h1>
+                </div>
+                <button
+                  onClick={() => setSortMode((s) => (s === 'percent' ? 'missing' : 'percent'))}
+                  className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-[#57534e] hover:text-[#1c1917] transition shrink-0"
+                >
+                  {sortMode === 'percent' ? '% Ready ↓' : 'Missing ↑'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'recipe', label: 'Recipes' },
+                    { id: 'simple', label: 'Simple Dinners' },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    onClick={() => setRecipeFilter(pill.id)}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                      recipeFilter === pill.id
+                        ? 'bg-[#1c1917] text-white shadow-sm'
+                        : 'glass-pill text-[#57534e]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </header>
+
+            {/* Simple Dinner Card (ONLY shown when 100% ready, or helpful empty note in Simple filter) */}
+            {recipeFilter !== 'recipe' && (
+              <SimpleDinnerCard
+                state={data.simple_dinner}
+                showEmpty={recipeFilter === 'simple'}
+                pickedProtein={pickedProtein}
+                pickedCarb={pickedCarb}
+                onPickProtein={setPickedProtein}
+                onPickCarb={setPickedCarb}
+              />
+            )}
+
+            {/* Editorial Stack Recipe Cards */}
+            {recipeFilter !== 'simple' && (
+              <div className="space-y-4">
+                {sortedRecipes.map((r) => {
+                  const ready = r.completion_pct === 100;
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => {
+                        setOpenRecipeId(r.id);
+                        setDepleteOpen(false);
+                      }}
+                      className="group w-full text-left glass-card rounded-[30px] overflow-hidden block"
+                    >
+                      <div className="h-52 w-full relative overflow-hidden bg-stone-200/60">
+                        {r.image_url ? (
+                          <img
+                            src={r.image_url}
+                            alt={r.title}
+                            className="photo-zoom w-full h-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-stone-400">
+                            <Utensils className="w-8 h-8" />
+                          </div>
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
+                        <div className="absolute top-3.5 right-3.5">
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md shadow-sm ${
+                              ready
+                                ? 'bg-[#16a34a]/92 text-white'
+                                : 'bg-black/55 text-white'
+                            }`}
+                          >
+                            {ready
+                              ? '100% Ready'
+                              : `${r.completion_pct}% · Missing ${r.missing_required}`}
+                          </span>
+                        </div>
+                        <div className="absolute bottom-3.5 left-4 right-4 text-white">
+                          <div className="text-xl font-bold tracking-tight leading-snug drop-shadow-sm">
+                            {r.title}
+                          </div>
+                          <div className="text-xs text-white/85 mt-0.5">
+                            {[r.time_label, r.servings].filter(Boolean).join(' · ')}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-4 py-3 flex items-center justify-between gap-3">
+                        <span className="text-xs text-[#57534e] truncate">{r.subtitle}</span>
+                        <span
+                          className={`text-xs font-semibold shrink-0 ${
+                            ready ? 'text-[#15803d]' : 'text-[#1c1917]'
+                          }`}
+                        >
+                          {r.have_required}/{r.total_required}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {data && tab === 'ingredients' && (
+          <IngredientsView
+            ingredients={data.ingredients}
+            ingView={ingView}
+            setIngView={setIngView}
+            showStaples={showStaples}
+            setShowStaples={setShowStaples}
+            search={search}
+            setSearch={setSearch}
+            saving={saving}
+            onToggle={handleToggleStock}
+            onAdd={handleAddIngredient}
+          />
+        )}
+      </main>
+
+      {/* Floating Frosted Bottom Dock */}
+      <div className="fixed bottom-5 inset-x-0 flex justify-center pointer-events-none z-20 px-5">
+        <nav className="pointer-events-auto glass-dock flex items-center gap-1 p-1.5 rounded-full">
+          <button
+            onClick={() => setTab('recipes')}
+            className={`px-5 py-2.5 rounded-full text-xs font-semibold tracking-tight transition-all duration-300 ${
+              tab === 'recipes' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
+            }`}
+          >
+            Recipes <span className="opacity-70 ml-1">{readyTotal} ready</span>
+          </button>
+          <button
+            onClick={() => setTab('ingredients')}
+            className={`px-5 py-2.5 rounded-full text-xs font-semibold tracking-tight transition-all duration-300 ${
+              tab === 'ingredients' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
+            }`}
+          >
+            Ingredients
+            {unusedHaveCount > 0 && (
+              <span className="opacity-70 ml-1">· {unusedHaveCount}</span>
+            )}
+          </button>
+        </nav>
+      </div>
+
+      {/* Full-Screen Dish-Tinted Recipe Sheet */}
+      {openRecipe && (
+        <div
+          className="fixed inset-0 z-40 overflow-y-auto"
+          style={{
+            background:
+              openRecipe.tint ||
+              'linear-gradient(160deg, #f8f4ee 0%, #f5f3f0 55%, #eef3f5 100%)',
+          }}
+        >
+          <div className="sheet-enter max-w-lg mx-auto min-h-screen flex flex-col pb-14">
+            <div className="h-64 sm:h-72 relative shrink-0 overflow-hidden sm:rounded-b-[34px]">
+              {openRecipe.image_url && (
+                <img
+                  src={openRecipe.image_url}
+                  alt={openRecipe.title}
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/68 via-black/12 to-black/28" />
+              <div className="absolute top-5 left-4 right-4 flex items-center justify-between">
+                <button
+                  onClick={() => {
+                    setOpenRecipeId(null);
+                    setDepleteOpen(false);
+                  }}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/85 text-[#1c1917] backdrop-blur-md shadow flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back
+                </button>
+                <span
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md ${
+                    openRecipe.completion_pct === 100
+                      ? 'bg-[#16a34a]/92 text-white'
+                      : 'bg-black/60 text-white'
+                  }`}
+                >
+                  {openRecipe.completion_pct}% · {openRecipe.have_required}/
+                  {openRecipe.total_required}
+                </span>
+              </div>
+              <div className="absolute bottom-4 left-5 right-5 text-white">
+                <h2 className="text-2xl font-bold tracking-tight leading-snug">
+                  {openRecipe.title}
+                </h2>
+                <p className="text-xs text-white/85 mt-0.5">
+                  {[openRecipe.time_label, openRecipe.servings].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-5 space-y-5 flex-1">
+              {/* Missing slots */}
+              {(() => {
+                const missingSlots = openRecipe.slots.filter((s) => !s.satisfied);
+                const haveSlots = openRecipe.slots.filter((s) => s.satisfied);
+                return (
+                  <>
+                    {missingSlots.length > 0 ? (
+                      <section className="space-y-2">
+                        <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
+                          Missing ({missingSlots.length}) · tap if you bought it
+                        </div>
+                        <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                          {missingSlots.map((slot) => (
+                            <SlotRow
+                              key={slot.id}
+                              slot={slot}
+                              ingMap={ingMap}
+                              onToggle={handleToggleStock}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ) : (
+                      <div className="glass-card rounded-[22px] px-4 py-3 text-xs font-semibold text-[#15803d] flex items-center gap-2">
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>You have every ingredient to cook this right now.</span>
+                      </div>
+                    )}
+
+                    {haveSlots.length > 0 && (
+                      <section className="space-y-2">
+                        <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
+                          In Your Kitchen ({haveSlots.length})
+                        </div>
+                        <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden opacity-90">
+                          {haveSlots.map((slot) => (
+                            <SlotRow
+                              key={slot.id}
+                              slot={slot}
+                              ingMap={ingMap}
+                              onToggle={handleToggleStock}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </>
+                );
+              })()}
+
+              {/* Steps */}
+              <section className="space-y-2.5">
+                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
+                  Steps
+                </div>
+                <div className="glass-card rounded-[26px] p-4 space-y-3.5">
+                  {openRecipe.steps.map((step, i) => (
+                    <div key={i} className="flex items-start gap-3 text-sm leading-relaxed">
+                      <span className="w-5 h-5 rounded-full bg-[#1c1917]/8 text-[#57534e] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                        {i + 1}
+                      </span>
+                      <span className="text-[#1c1917]">{step}</span>
+                    </div>
+                  ))}
+                  {openRecipe.notes && (
+                    <p className="pt-2 border-t hairline text-xs text-[#6b6661] leading-relaxed">
+                      {openRecipe.notes}
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              {/* 1-Tap "Mark Cooked" Perishable Depletion */}
+              <section className="pt-1">
+                {!depleteOpen ? (
+                  <button
+                    onClick={() => startMarkCooked(openRecipe)}
+                    className="w-full py-3.5 rounded-full bg-[#1c1917] text-white text-xs font-semibold tracking-tight shadow-md flex items-center justify-center gap-2 active:scale-[0.99] transition"
+                  >
+                    <ChefHat className="w-4 h-4" /> I Cooked This — Update Pantry
+                  </button>
+                ) : (
+                  <div className="glass-card rounded-[26px] p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#1c1917]">
+                        Mark used-up perishables as Out?
+                      </span>
+                      <button
+                        onClick={() => setDepleteOpen(false)}
+                        className="text-xs text-[#78716c]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    {Object.keys(depleteSelection).length === 0 ? (
+                      <p className="text-xs text-[#78716c]">
+                        No stocked perishables to deplete for this recipe.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(depleteSelection).map(([id, checked]) => {
+                          const ing = ingMap.get(id);
+                          if (!ing) return null;
+                          return (
+                            <button
+                              key={id}
+                              onClick={() =>
+                                setDepleteSelection((prev) => ({
+                                  ...prev,
+                                  [id]: !prev[id],
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                                checked
+                                  ? 'bg-[#b45309]/15 text-[#b45309]'
+                                  : 'bg-[#1c1917]/6 text-[#78716c]'
+                              }`}
+                            >
+                              {checked ? 'Out: ' : 'Keep: '}
+                              {ing.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      disabled={saving}
+                      onClick={confirmMarkCooked}
+                      className="w-full py-2.5 rounded-full bg-[#1c1917] text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {saving ? 'Updating...' : 'Confirm Pantry Update'}
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SimpleDinnerCard({
+  state,
+  showEmpty,
+  pickedProtein,
+  pickedCarb,
+  onPickProtein,
+  onPickCarb,
+}: {
+  state: KitchenState['simple_dinner'];
+  showEmpty: boolean;
+  pickedProtein: string | null;
+  pickedCarb: string | null;
+  onPickProtein: (id: string) => void;
+  onPickCarb: (id: string) => void;
+}) {
+  if (!state.ready) {
+    if (!showEmpty) return null;
+    return (
+      <div className="glass-card rounded-[28px] p-5 text-center space-y-1.5">
+        <div className="text-sm font-semibold text-[#1c1917]">No Simple Dinner Ready</div>
+        <p className="text-xs text-[#6b6661] leading-relaxed">
+          Simple dinners appear automatically once you have Salad greens + at least one Protein and
+          one Carb in stock.
+        </p>
+      </div>
+    );
+  }
+
+  const activeProtein = state.proteins.find((p) => p.id === pickedProtein) ?? state.proteins[0];
+  const activeCarb = state.carbs.find((c) => c.id === pickedCarb) ?? state.carbs[0];
+  const hasPesto = state.sauces.some((s) => s.id === 'pesto');
+
+  return (
+    <div className="glass-card rounded-[28px] p-5 space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#15803d] flex items-center gap-1">
+            <Sparkles className="w-3 h-3" /> Simple Dinner · Ready
+          </span>
+          <h3 className="text-lg font-bold tracking-tight text-[#1c1917] mt-0.5">
+            {activeProtein.name.replace(' fillets', '')} + {activeCarb.name}
+          </h3>
+          <p className="text-xs text-[#6b6661] mt-0.5">
+            With {state.bases.map((b) => b.name.toLowerCase()).join(', ')}
+            {activeCarb.id === 'spaghetti' && hasPesto ? ' + basil pesto' : ''}
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#15803d]/12 text-[#15803d] shrink-0">
+          100%
+        </span>
+      </div>
+
+      <div className="space-y-2.5 pt-2.5 border-t hairline">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] font-medium text-[#78716c] w-14 shrink-0">Protein</span>
+          {state.proteins.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => onPickProtein(p.id)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                p.id === activeProtein.id
+                  ? 'bg-[#1c1917] text-white shadow-sm'
+                  : 'bg-white/60 text-[#57534e] hover:bg-white/90'
+              }`}
+            >
+              {p.name.replace(' fillets', '')}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] font-medium text-[#78716c] w-14 shrink-0">Carb</span>
+          {state.carbs.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => onPickCarb(c.id)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                c.id === activeCarb.id
+                  ? 'bg-[#1c1917] text-white shadow-sm'
+                  : 'bg-white/60 text-[#57534e] hover:bg-white/90'
+              }`}
+            >
+              {c.name}
+              {c.id === 'spaghetti' && hasPesto ? ' + Pesto' : ''}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SlotRow({
+  slot,
+  ingMap,
+  onToggle,
+}: {
+  slot: RecipeSlot;
+  ingMap: Map<string, Ingredient>;
+  onToggle: (id: string) => void;
+}) {
+  // Single-ingredient slot
+  if (slot.ingredient_ids.length === 1) {
+    const ingId = slot.ingredient_ids[0];
+    const ing = ingMap.get(ingId);
+    const label = ing?.name ?? slot.label;
+    return (
+      <button
+        onClick={() => onToggle(ingId)}
+        className="w-full px-4 py-3 flex items-center justify-between text-left transition active:opacity-70"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+              slot.satisfied
+                ? 'bg-[#15803d] text-white'
+                : 'border border-[#b45309] text-[#b45309]'
+            }`}
+          >
+            {slot.satisfied ? '✓' : '+'}
+          </span>
+          <span className="text-sm font-medium text-[#1c1917] truncate">
+            {label}
+            {slot.optional && <span className="text-xs text-[#78716c] ml-1.5">(optional)</span>}
+          </span>
+        </div>
+        <span className="text-xs text-[#78716c] shrink-0 ml-2">{slot.amount}</span>
+      </button>
+    );
+  }
+
+  // Multi-ingredient anyOf bucket
+  return (
+    <div className="px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-[#57534e]">
+          {slot.satisfied ? 'Any 1 ready' : 'Pick any 1 · tap if bought'}
+        </span>
+        <span className="text-xs text-[#78716c]">{slot.amount}</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {slot.ingredient_ids.map((id) => {
+          const ing = ingMap.get(id);
+          if (!ing) return null;
+          return (
+            <button
+              key={id}
+              onClick={() => onToggle(id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                ing.in_stock
+                  ? 'bg-[#15803d]/15 text-[#15803d]'
+                  : 'bg-[#1c1917]/7 text-[#57534e]'
+              }`}
+            >
+              {ing.in_stock ? '✓ ' : '+ '}
+              {ing.name}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function IngredientsView({
+  ingredients,
+  ingView,
+  setIngView,
+  showStaples,
+  setShowStaples,
+  search,
+  setSearch,
+  saving,
+  onToggle,
+  onAdd,
+}: {
+  ingredients: Ingredient[];
+  ingView: IngView;
+  setIngView: (v: IngView) => void;
+  showStaples: boolean;
+  setShowStaples: (v: boolean) => void;
+  search: string;
+  setSearch: (v: string) => void;
+  saving: boolean;
+  onToggle: (id: string) => void;
+  onAdd: (e: React.FormEvent) => void;
+}) {
+  const q = search.trim().toLowerCase();
+
+  const visible = useMemo(
+    () =>
+      ingredients.filter((i) => {
+        if (!showStaples && i.is_staple) return false;
+        if (!q) return true;
+        return (
+          i.name.toLowerCase().includes(q) ||
+          i.category.toLowerCase().includes(q) ||
+          i.used_in.some((u) => u.toLowerCase().includes(q))
+        );
+      }),
+    [ingredients, showStaples, q]
+  );
+
+  const outHighImpact = useMemo(
+    () =>
+      visible
+        .filter((i) => !i.in_stock && i.used_in.length > 0)
+        .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
+    [visible]
+  );
+
+  const haveInRecipes = useMemo(
+    () =>
+      visible
+        .filter((i) => i.in_stock && i.used_in.length > 0)
+        .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
+    [visible]
+  );
+
+  const haveUnused = useMemo(
+    () =>
+      visible
+        .filter((i) => i.in_stock && i.used_in.length === 0)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [visible]
+  );
+
+  const outUnused = useMemo(
+    () => visible.filter((i) => !i.in_stock && i.used_in.length === 0),
+    [visible]
+  );
+
+  const pills: Array<{ id: IngView; label: string }> = [
+    { id: 'impact', label: 'Smart View' },
+    { id: 'category', label: 'By Category' },
+    { id: 'shopping', label: `Shopping (${outHighImpact.length})` },
+    { id: 'have', label: `Have (${haveInRecipes.length + haveUnused.length})` },
+    { id: 'unused', label: `Unused (${haveUnused.length})` },
+  ];
+
+  const categories = useMemo(() => {
+    const found = new Set(visible.map((i) => i.category));
+    const ordered = CATEGORY_ORDER.filter((c) => found.has(c));
+    for (const c of found) if (!ordered.includes(c)) ordered.push(c);
+    return ordered;
+  }, [visible]);
+
+  function Row({ item, emphasize }: { item: Ingredient; emphasize?: boolean }) {
+    const count = item.used_in.length;
+    return (
+      <button
+        onClick={() => onToggle(item.id)}
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
+            {item.simple_dinner_role && (
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0">
+                {item.simple_dinner_role}
+              </span>
+            )}
+          </div>
+          <div className="text-xs mt-0.5 truncate">
+            {count === 0 ? (
+              <span className="text-[#b45309] font-medium">Not in any recipe</span>
+            ) : (
+              <span
+                className={
+                  emphasize && count >= 2 ? 'text-[#0369a1] font-semibold' : 'text-[#78716c]'
+                }
+              >
+                Works for {count} · {item.used_in.join(', ')}
+              </span>
+            )}
+          </div>
+        </div>
+        <span
+          className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+            item.in_stock
+              ? 'bg-[#15803d]/14 text-[#15803d]'
+              : 'bg-[#1c1917]/7 text-[#78716c]'
+          }`}
+        >
+          {item.in_stock ? 'Have' : 'Out'}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <header className="space-y-3">
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-[#78716c]">Home Pantry</p>
+            <h1 className="text-[28px] font-bold tracking-tight text-[#1c1917] leading-tight">
+              Ingredients
+            </h1>
+          </div>
+          <button
+            onClick={() => setShowStaples(!showStaples)}
+            className="glass-pill px-3 py-1.5 rounded-full text-xs font-medium text-[#57534e]"
+          >
+            {showStaples ? 'Hide Staples' : 'Show Staples'}
+          </button>
+        </div>
+
+        {/* Search + Quick Add */}
+        <form onSubmit={onAdd} className="flex items-center gap-2">
+          <div className="flex-1 glass-pill rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-[#78716c] shrink-0" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search or add an ingredient..."
+              className="w-full bg-transparent text-xs text-[#1c1917] placeholder:text-[#78716c] outline-none"
+            />
+          </div>
+          {search.trim() && (
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#1c1917] text-white shrink-0 flex items-center gap-1 disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          )}
+        </form>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {pills.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setIngView(p.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                ingView === p.id ? 'bg-[#1c1917] text-white shadow-sm' : 'glass-pill text-[#57534e]'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="space-y-5">
+        {ingView === 'impact' && (
+          <>
+            {outHighImpact.length > 0 && (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    Highest Impact to Buy
+                  </span>
+                  <span className="text-xs text-[#78716c]">Most recipes first</span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {outHighImpact.map((i) => (
+                    <Row key={i.id} item={i} emphasize />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="space-y-2">
+              <div className="px-1 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                  In Kitchen · Used in Recipes
+                </span>
+                <span className="text-xs text-[#78716c]">{haveInRecipes.length}</span>
+              </div>
+              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                {haveInRecipes.map((i) => (
+                  <Row key={i.id} item={i} />
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-2">
+              <div className="px-1 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#b45309]">
+                  In Kitchen · Not in Any Recipe
+                </span>
+                <span className="text-xs text-[#78716c]">{haveUnused.length}</span>
+              </div>
+              {haveUnused.length > 0 ? (
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {haveUnused.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              ) : (
+                <div className="glass-card rounded-[24px] p-4 text-xs text-[#78716c] text-center">
+                  Every stocked ingredient is part of a recipe.
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {ingView === 'category' &&
+          categories.map((cat) => {
+            const items = visible
+              .filter((i) => i.category === cat)
+              .sort(
+                (a, b) =>
+                  Number(b.in_stock) - Number(a.in_stock) ||
+                  b.used_in.length - a.used_in.length ||
+                  a.name.localeCompare(b.name)
+              );
+            const stocked = items.filter((i) => i.in_stock).length;
+            return (
+              <section key={cat} className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    {cat}
+                  </span>
+                  <span className="text-xs text-[#78716c]">
+                    {stocked}/{items.length} have
+                  </span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {items.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+
+        {ingView === 'shopping' && (
+          <section className="space-y-2">
+            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+              Shopping List · Ranked by Recipe Impact
+            </div>
+            <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+              {[...outHighImpact, ...outUnused].map((i) => (
+                <Row key={i.id} item={i} emphasize />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {ingView === 'have' && (
+          <>
+            <section className="space-y-2">
+              <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                Used in Recipes ({haveInRecipes.length})
+              </div>
+              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                {haveInRecipes.map((i) => (
+                  <Row key={i.id} item={i} />
+                ))}
+              </div>
+            </section>
+            {haveUnused.length > 0 && (
+              <section className="space-y-2">
+                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
+                  Not in Any Recipe ({haveUnused.length})
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {haveUnused.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {ingView === 'unused' && (
+          <section className="space-y-2">
+            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
+              In Kitchen · Not in Any Recipe
+            </div>
+            {haveUnused.length > 0 ? (
+              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                {haveUnused.map((i) => (
+                  <Row key={i.id} item={i} />
+                ))}
+              </div>
+            ) : (
+              <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
+                Zero unused ingredients right now.
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

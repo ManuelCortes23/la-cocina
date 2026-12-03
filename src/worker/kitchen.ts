@@ -3,7 +3,6 @@ import type {
   KitchenState,
   Recipe,
   RecipeSlot,
-  SimpleDinnerRole,
 } from '../shared/types';
 
 interface IngredientRow {
@@ -11,9 +10,8 @@ interface IngredientRow {
   name: string;
   category: string;
   in_stock: number;
-  is_staple: number;
   is_perishable: number;
-  simple_dinner_role: SimpleDinnerRole;
+  labels_json: string;
 }
 
 interface RecipeRow {
@@ -53,7 +51,7 @@ export function slugify(text: string): string {
 
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
-    db.prepare('SELECT id, name, category, in_stock, is_staple, is_perishable, simple_dinner_role FROM ingredients ORDER BY name ASC'),
+    db.prepare('SELECT id, name, category, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
     db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
@@ -106,19 +104,29 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     }
   }
 
+  const SIMPLE_ROLES = new Set(['protein', 'carb', 'base', 'sauce']);
+
   const ingredients: Ingredient[] = ingRows.map((row) => {
+    let labels: string[] = [];
+    try {
+      const parsed = JSON.parse(row.labels_json);
+      if (Array.isArray(parsed)) labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+    } catch {
+      labels = [];
+    }
+
     const used = Array.from(ingUsedIn.get(row.id) ?? []);
-    if (row.simple_dinner_role) {
+    if (labels.some((l) => SIMPLE_ROLES.has(l))) {
       used.push('Simple Dinner');
     }
+
     return {
       id: row.id,
       name: row.name,
       category: row.category,
       in_stock: Boolean(row.in_stock),
-      is_staple: Boolean(row.is_staple),
       is_perishable: Boolean(row.is_perishable),
-      simple_dinner_role: row.simple_dinner_role ?? null,
+      labels,
       used_in: used,
     };
   });
@@ -157,10 +165,10 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     };
   });
 
-  const bases = ingredients.filter((i) => i.simple_dinner_role === 'base' && i.in_stock);
-  const proteins = ingredients.filter((i) => i.simple_dinner_role === 'protein' && i.in_stock);
-  const carbs = ingredients.filter((i) => i.simple_dinner_role === 'carb' && i.in_stock);
-  const sauces = ingredients.filter((i) => i.simple_dinner_role === 'sauce' && i.in_stock);
+  const bases = ingredients.filter((i) => i.in_stock && i.labels.includes('base'));
+  const proteins = ingredients.filter((i) => i.in_stock && i.labels.includes('protein'));
+  const carbs = ingredients.filter((i) => i.in_stock && i.labels.includes('carb'));
+  const sauces = ingredients.filter((i) => i.in_stock && i.labels.includes('sauce'));
 
   return {
     recipes,
@@ -193,9 +201,8 @@ export interface UpsertIngredientInput {
   name: string;
   category?: string;
   in_stock?: boolean;
-  is_staple?: boolean;
   is_perishable?: boolean;
-  simple_dinner_role?: SimpleDinnerRole;
+  labels?: string[];
 }
 
 export async function upsertIngredient(
@@ -203,17 +210,19 @@ export async function upsertIngredient(
   input: UpsertIngredientInput
 ): Promise<string> {
   const id = input.id?.trim() || slugify(input.name);
+  const labels = Array.from(
+    new Set((input.labels ?? []).map((l) => l.toLowerCase().trim()).filter(Boolean))
+  );
   await db
     .prepare(
-      `INSERT INTO ingredients (id, name, category, in_stock, is_staple, is_perishable, simple_dinner_role, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO ingredients (id, name, category, in_stock, is_perishable, labels_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          category = excluded.category,
          in_stock = excluded.in_stock,
-         is_staple = excluded.is_staple,
          is_perishable = excluded.is_perishable,
-         simple_dinner_role = excluded.simple_dinner_role,
+         labels_json = excluded.labels_json,
          updated_at = datetime('now')`
     )
     .bind(
@@ -221,9 +230,8 @@ export async function upsertIngredient(
       input.name.trim(),
       input.category ?? 'Pantry',
       input.in_stock === false ? 0 : 1,
-      input.is_staple ? 1 : 0,
       input.is_perishable === false ? 0 : 1,
-      input.simple_dinner_role ?? null
+      JSON.stringify(labels)
     )
     .run();
   return id;

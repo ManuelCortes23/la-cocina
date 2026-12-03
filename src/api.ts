@@ -1,4 +1,4 @@
-import type { KitchenState, SimpleDinnerRole } from './shared/types';
+import type { KitchenState } from './shared/types';
 
 export async function fetchKitchenState(): Promise<KitchenState> {
   const res = await fetch('/api/state');
@@ -22,7 +22,7 @@ export async function createIngredient(input: {
   name: string;
   category?: string;
   in_stock?: boolean;
-  simple_dinner_role?: SimpleDinnerRole;
+  labels?: string[];
 }): Promise<KitchenState> {
   const res = await fetch('/api/ingredients', {
     method: 'POST',

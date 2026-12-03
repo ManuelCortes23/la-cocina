@@ -136,7 +136,7 @@ export default function App() {
     for (const slot of recipe.slots) {
       for (const ingId of slot.ingredient_ids) {
         const ing = ingMap.get(ingId);
-        if (ing && ing.in_stock && ing.is_perishable && !ing.is_staple) {
+        if (ing && ing.in_stock && ing.is_perishable && !ing.labels.includes('staple')) {
           preselected[ing.id] = true;
         }
       }
@@ -174,7 +174,9 @@ export default function App() {
 
   const unusedHaveCount = useMemo(() => {
     if (!data) return 0;
-    return data.ingredients.filter((i) => i.in_stock && !i.is_staple && i.used_in.length === 0).length;
+    return data.ingredients.filter(
+      (i) => i.in_stock && !i.labels.includes('staple') && i.used_in.length === 0
+    ).length;
   }, [data]);
 
   return (
@@ -771,16 +773,19 @@ function IngredientsView({
         return (
           i.name.toLowerCase().includes(q) ||
           i.category.toLowerCase().includes(q) ||
+          i.labels.some((l) => l.toLowerCase().includes(q)) ||
           i.used_in.some((u) => u.toLowerCase().includes(q))
         );
       }),
     [ingredients, q]
   );
 
+  const isStaple = (i: Ingredient) => i.labels.includes('staple');
+
   const outHighImpact = useMemo(
     () =>
       visible
-        .filter((i) => !i.in_stock && !i.is_staple && i.used_in.length > 0)
+        .filter((i) => !i.in_stock && !isStaple(i) && i.used_in.length > 0)
         .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
     [visible]
   );
@@ -788,7 +793,7 @@ function IngredientsView({
   const haveInRecipes = useMemo(
     () =>
       visible
-        .filter((i) => i.in_stock && !i.is_staple && i.used_in.length > 0)
+        .filter((i) => i.in_stock && !isStaple(i) && i.used_in.length > 0)
         .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
     [visible]
   );
@@ -796,20 +801,20 @@ function IngredientsView({
   const haveUnused = useMemo(
     () =>
       visible
-        .filter((i) => i.in_stock && !i.is_staple && i.used_in.length === 0)
+        .filter((i) => i.in_stock && !isStaple(i) && i.used_in.length === 0)
         .sort((a, b) => a.name.localeCompare(b.name)),
     [visible]
   );
 
   const outUnused = useMemo(
-    () => visible.filter((i) => !i.in_stock && !i.is_staple && i.used_in.length === 0),
+    () => visible.filter((i) => !i.in_stock && !isStaple(i) && i.used_in.length === 0),
     [visible]
   );
 
   const visibleStaples = useMemo(
     () =>
       visible
-        .filter((i) => i.is_staple)
+        .filter((i) => isStaple(i))
         .sort((a, b) => Number(a.in_stock) - Number(b.in_stock) || a.name.localeCompare(b.name)),
     [visible]
   );
@@ -831,22 +836,26 @@ function IngredientsView({
 
   function Row({ item, emphasize }: { item: Ingredient; emphasize?: boolean }) {
     const count = item.used_in.length;
+    const staple = isStaple(item);
     return (
       <button
         onClick={() => onToggle(item.id)}
         className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
       >
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
-            {item.simple_dinner_role && (
-              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0">
-                {item.simple_dinner_role}
+            {item.labels.map((label) => (
+              <span
+                key={label}
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
+              >
+                {label}
               </span>
-            )}
+            ))}
           </div>
           <div className="text-xs mt-0.5 truncate">
-            {item.is_staple ? (
+            {staple && count === 0 ? (
               <span className="text-[#78716c]">Pantry staple</span>
             ) : count === 0 ? (
               <span className="text-[#b45309] font-medium">Not in any recipe</span>

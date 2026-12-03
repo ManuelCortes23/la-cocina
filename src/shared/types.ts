@@ -1,13 +1,10 @@
-export type SimpleDinnerRole = 'protein' | 'carb' | 'base' | 'sauce' | null;
-
 export interface Ingredient {
   id: string;
   name: string;
   category: string;
   in_stock: boolean;
-  is_staple: boolean;
   is_perishable: boolean;
-  simple_dinner_role: SimpleDinnerRole;
+  labels: string[];
   used_in: string[];
 }
 

@@ -44,7 +44,19 @@ app.post('/api/ingredients', async (c) => {
 });
 
 app.delete('/api/ingredients/:id', async (c) => {
-  await c.env.DB.prepare('DELETE FROM ingredients WHERE id = ?').bind(c.req.param('id')).run();
+  const id = c.req.param('id');
+  const db = c.env.DB;
+  const [dependencies] = await db.batch<{ title: string }>([
+    db.prepare(`SELECT DISTINCT recipes.title FROM required_ingredient_dependencies AS dep
+      JOIN recipes ON recipes.id = dep.recipe_id
+      WHERE dep.ingredient_id = ? ORDER BY recipes.title`).bind(id),
+    db.prepare(`DELETE FROM ingredients WHERE id = ? AND NOT EXISTS
+      (SELECT 1 FROM required_ingredient_dependencies WHERE ingredient_id = ?)`).bind(id, id),
+  ]);
+  if (dependencies.results.length) {
+    const titles = dependencies.results.map((row) => row.title).join(', ');
+    return c.json({ error: `This is the only option for a required ingredient slot. Edit the recipe first: ${titles}.` }, 409);
+  }
   const state = await getKitchenState(c.env.DB);
   return c.json(state);
 });

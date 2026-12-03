@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
-import { createIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
+import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { createIngredient, deleteIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
 import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
 
 type Tab = 'recipes' | 'ingredients';
@@ -127,6 +127,18 @@ export default function App() {
     } catch {
       const fresh = await fetchKitchenState().catch(() => null);
       if (fresh) setData(fresh);
+    }
+  }
+
+  async function handleDeleteIngredient(item: Ingredient) {
+    if (!window.confirm(`Delete ${item.name} from La Cocina?`)) return;
+    setSaving(true);
+    try {
+      setData(await deleteIngredient(item.id));
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Could not delete ingredient.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -423,6 +435,7 @@ export default function App() {
             setSearch={setSearch}
             saving={saving}
             onToggle={handleToggleStock}
+            onDelete={handleDeleteIngredient}
             onTogglePlanned={handleTogglePlanned}
             onClearPlanned={handleClearPlanned}
             onAdd={handleAddIngredient}
@@ -826,6 +839,7 @@ function IngredientsView({
   setSearch,
   saving,
   onToggle,
+  onDelete,
   onTogglePlanned,
   onClearPlanned,
   onAdd,
@@ -841,6 +855,7 @@ function IngredientsView({
   setSearch: (v: string) => void;
   saving: boolean;
   onToggle: (id: string) => void;
+  onDelete: (item: Ingredient) => void;
   onTogglePlanned: (id: string) => void;
   onClearPlanned: () => void;
   onAdd: (e: React.FormEvent) => void;
@@ -964,48 +979,60 @@ function IngredientsView({
     const count = item.used_in.length;
     const staple = isStaple(item);
     return (
-      <button
-        onClick={() => onToggle(item.id)}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
-            {item.labels.map((label) => (
-              <span
-                key={label}
-                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
-              >
-                {label}
-              </span>
-            ))}
-          </div>
-          <div className="text-xs mt-0.5 truncate">
-            {staple && count === 0 ? (
-              <span className="text-[#78716c]">Pantry staple</span>
-            ) : count === 0 ? (
-              <span className="text-[#b45309] font-medium">Not in any recipe</span>
-            ) : (
-              <span
-                className={
-                  emphasize && count >= 2 ? 'text-[#0369a1] font-semibold' : 'text-[#78716c]'
-                }
-              >
-                Works for {count} · {item.used_in.join(', ')}
-              </span>
-            )}
-          </div>
-        </div>
-        <span
-          className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-            item.in_stock
-              ? 'bg-[#15803d]/14 text-[#15803d]'
-              : 'bg-[#1c1917]/7 text-[#78716c]'
-          }`}
+      <div className="flex items-center">
+        <button
+          onClick={() => onToggle(item.id)}
+          className="min-w-0 flex-1 px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
         >
-          {item.in_stock ? 'Have' : 'Out'}
-        </span>
-      </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
+              {item.labels.map((label) => (
+                <span
+                  key={label}
+                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="text-xs mt-0.5 truncate">
+              {staple && count === 0 ? (
+                <span className="text-[#78716c]">Pantry staple</span>
+              ) : count === 0 ? (
+                <span className="text-[#b45309] font-medium">Not in any recipe</span>
+              ) : (
+                <span
+                  className={
+                    emphasize && count >= 2 ? 'text-[#0369a1] font-semibold' : 'text-[#78716c]'
+                  }
+                >
+                  Works for {count} · {item.used_in.join(', ')}
+                </span>
+              )}
+            </div>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+              item.in_stock
+                ? 'bg-[#15803d]/14 text-[#15803d]'
+                : 'bg-[#1c1917]/7 text-[#78716c]'
+            }`}
+          >
+            {item.in_stock ? 'Have' : 'Out'}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={`Delete ${item.name}`}
+          title={`Delete ${item.name}`}
+          disabled={saving}
+          onClick={() => onDelete(item)}
+          className="shrink-0 p-3 text-stone-500 hover:text-red-700 disabled:opacity-50"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
     );
   }
 

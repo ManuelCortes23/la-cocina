@@ -44,3 +44,10 @@ export async function createIngredient(input: {
   const data = (await res.json()) as { state: KitchenState };
   return data.state;
 }
+
+export async function deleteIngredient(id: string): Promise<KitchenState> {
+  const res = await fetch(`/api/ingredients/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.status === 409) throw new Error((await res.json()).error);
+  if (!res.ok) throw new Error(`Failed to delete ingredient (${res.status})`);
+  return res.json();
+}

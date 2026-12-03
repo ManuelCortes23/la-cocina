@@ -788,7 +788,7 @@ function IngredientsView({
   const outHighImpact = useMemo(
     () =>
       visible
-        .filter((i) => !i.in_stock && i.used_in.length > 0)
+        .filter((i) => !i.in_stock && !i.is_staple && i.used_in.length > 0)
         .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
     [visible]
   );
@@ -796,7 +796,7 @@ function IngredientsView({
   const haveInRecipes = useMemo(
     () =>
       visible
-        .filter((i) => i.in_stock && i.used_in.length > 0)
+        .filter((i) => i.in_stock && !i.is_staple && i.used_in.length > 0)
         .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
     [visible]
   );
@@ -804,13 +804,21 @@ function IngredientsView({
   const haveUnused = useMemo(
     () =>
       visible
-        .filter((i) => i.in_stock && i.used_in.length === 0)
+        .filter((i) => i.in_stock && !i.is_staple && i.used_in.length === 0)
         .sort((a, b) => a.name.localeCompare(b.name)),
     [visible]
   );
 
   const outUnused = useMemo(
-    () => visible.filter((i) => !i.in_stock && i.used_in.length === 0),
+    () => visible.filter((i) => !i.in_stock && !i.is_staple && i.used_in.length === 0),
+    [visible]
+  );
+
+  const visibleStaples = useMemo(
+    () =>
+      visible
+        .filter((i) => i.is_staple)
+        .sort((a, b) => Number(a.in_stock) - Number(b.in_stock) || a.name.localeCompare(b.name)),
     [visible]
   );
 
@@ -846,7 +854,9 @@ function IngredientsView({
             )}
           </div>
           <div className="text-xs mt-0.5 truncate">
-            {count === 0 ? (
+            {item.is_staple ? (
+              <span className="text-[#78716c]">Pantry staple</span>
+            ) : count === 0 ? (
               <span className="text-[#b45309] font-medium">Not in any recipe</span>
             ) : (
               <span
@@ -991,6 +1001,22 @@ function IngredientsView({
                 </div>
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
                   {outUnused.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {visibleStaples.length > 0 && (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    Pantry Staples
+                  </span>
+                  <span className="text-xs text-[#78716c]">{visibleStaples.length}</span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {visibleStaples.map((i) => (
                     <Row key={i.id} item={i} />
                   ))}
                 </div>

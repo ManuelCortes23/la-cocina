@@ -782,19 +782,18 @@ function IngredientsView({
 
   const isStaple = (i: Ingredient) => i.labels.includes('staple');
 
-  const outHighImpact = useMemo(
-    () =>
-      visible
-        .filter((i) => !i.in_stock && !isStaple(i) && i.used_in.length > 0)
-        .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
+  const sortByImpact = (a: Ingredient, b: Ingredient) =>
+    b.used_in.length - a.used_in.length ||
+    Number(isStaple(b)) - Number(isStaple(a)) ||
+    a.name.localeCompare(b.name);
+
+  const haveAll = useMemo(
+    () => visible.filter((i) => i.in_stock).sort(sortByImpact),
     [visible]
   );
 
-  const haveInRecipes = useMemo(
-    () =>
-      visible
-        .filter((i) => i.in_stock && !isStaple(i) && i.used_in.length > 0)
-        .sort((a, b) => b.used_in.length - a.used_in.length || a.name.localeCompare(b.name)),
+  const outAll = useMemo(
+    () => visible.filter((i) => !i.in_stock).sort(sortByImpact),
     [visible]
   );
 
@@ -806,24 +805,11 @@ function IngredientsView({
     [visible]
   );
 
-  const outUnused = useMemo(
-    () => visible.filter((i) => !i.in_stock && !isStaple(i) && i.used_in.length === 0),
-    [visible]
-  );
-
-  const visibleStaples = useMemo(
-    () =>
-      visible
-        .filter((i) => isStaple(i))
-        .sort((a, b) => Number(a.in_stock) - Number(b.in_stock) || a.name.localeCompare(b.name)),
-    [visible]
-  );
-
   const pills: Array<{ id: IngView; label: string }> = [
     { id: 'impact', label: 'Smart View' },
     { id: 'category', label: 'By Category' },
-    { id: 'shopping', label: `Shopping (${outHighImpact.length})` },
-    { id: 'have', label: `Have (${haveInRecipes.length + haveUnused.length})` },
+    { id: 'shopping', label: `Shopping (${outAll.length})` },
+    { id: 'have', label: `Have (${haveAll.length})` },
     { id: 'unused', label: `Unused (${haveUnused.length})` },
   ];
 
@@ -934,83 +920,33 @@ function IngredientsView({
       <div className="space-y-5">
         {ingView === 'impact' && (
           <>
-            {outHighImpact.length > 0 && (
+            {haveAll.length > 0 && (
               <section className="space-y-2">
                 <div className="px-1 flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Highest Impact to Buy
+                    In Kitchen
                   </span>
-                  <span className="text-xs text-[#78716c]">Most recipes first</span>
+                  <span className="text-xs text-[#78716c]">{haveAll.length}</span>
                 </div>
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outHighImpact.map((i) => (
+                  {haveAll.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {outAll.length > 0 && (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    Out · Most Recipes First
+                  </span>
+                  <span className="text-xs text-[#78716c]">{outAll.length}</span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {outAll.map((i) => (
                     <Row key={i.id} item={i} emphasize />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section className="space-y-2">
-              <div className="px-1 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                  In Kitchen · Used in Recipes
-                </span>
-                <span className="text-xs text-[#78716c]">{haveInRecipes.length}</span>
-              </div>
-              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveInRecipes.map((i) => (
-                  <Row key={i.id} item={i} />
-                ))}
-              </div>
-            </section>
-
-            <section className="space-y-2">
-              <div className="px-1 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-                  In Kitchen · Not in Any Recipe
-                </span>
-                <span className="text-xs text-[#78716c]">{haveUnused.length}</span>
-              </div>
-              {haveUnused.length > 0 ? (
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {haveUnused.map((i) => (
-                    <Row key={i.id} item={i} />
-                  ))}
-                </div>
-              ) : (
-                <div className="glass-card rounded-[24px] p-4 text-xs text-[#78716c] text-center">
-                  Every stocked ingredient is part of a recipe.
-                </div>
-              )}
-            </section>
-
-            {outUnused.length > 0 && (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#78716c]">
-                    Out · Standalone Items
-                  </span>
-                  <span className="text-xs text-[#78716c]">{outUnused.length}</span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outUnused.map((i) => (
-                    <Row key={i.id} item={i} />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {visibleStaples.length > 0 && (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Pantry Staples
-                  </span>
-                  <span className="text-xs text-[#78716c]">{visibleStaples.length}</span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {visibleStaples.map((i) => (
-                    <Row key={i.id} item={i} />
                   ))}
                 </div>
               </section>
@@ -1049,73 +985,35 @@ function IngredientsView({
           })}
 
         {ingView === 'shopping' && (
-          <>
-            <section className="space-y-2">
-              <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                Shopping List · Ranked by Recipe Impact
-              </div>
-              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {[...outHighImpact, ...outUnused].map((i) => (
-                  <Row key={i.id} item={i} emphasize />
-                ))}
-              </div>
-            </section>
-            {visibleStaples.some((i) => !i.in_stock) && (
-              <section className="space-y-2">
-                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                  Pantry Staples (Out)
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {visibleStaples
-                    .filter((i) => !i.in_stock)
-                    .map((i) => (
-                      <Row key={i.id} item={i} />
-                    ))}
-                </div>
-              </section>
-            )}
-          </>
+          <section className="space-y-2">
+            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+              Out · Most Recipes First ({outAll.length})
+            </div>
+            <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+              {outAll.map((i) => (
+                <Row key={i.id} item={i} emphasize />
+              ))}
+            </div>
+          </section>
         )}
 
         {ingView === 'have' && (
-          <>
-            <section className="space-y-2">
-              <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                Used in Recipes ({haveInRecipes.length})
-              </div>
+          <section className="space-y-2">
+            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+              In Kitchen ({haveAll.length})
+            </div>
+            {haveAll.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveInRecipes.map((i) => (
+                {haveAll.map((i) => (
                   <Row key={i.id} item={i} />
                 ))}
               </div>
-            </section>
-            {visibleStaples.some((i) => i.in_stock) && (
-              <section className="space-y-2">
-                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                  Pantry Staples ({visibleStaples.filter((i) => i.in_stock).length})
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {visibleStaples
-                    .filter((i) => i.in_stock)
-                    .map((i) => (
-                      <Row key={i.id} item={i} />
-                    ))}
-                </div>
-              </section>
+            ) : (
+              <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
+                Nothing marked in stock yet.
+              </div>
             )}
-            {haveUnused.length > 0 && (
-              <section className="space-y-2">
-                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-                  Not in Any Recipe ({haveUnused.length})
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {haveUnused.map((i) => (
-                    <Row key={i.id} item={i} />
-                  ))}
-                </div>
-              </section>
-            )}
-          </>
+          </section>
         )}
 
         {ingView === 'unused' && (

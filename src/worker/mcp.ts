@@ -9,7 +9,7 @@ import {
 const SCHEMA_SUMMARY = `SQLite tables in La Cocina (Cloudflare D1):
 - ingredients(id TEXT PK, name TEXT, in_stock INT 0/1, is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
   Labels are pure user tags ("staple" exempts an item from Unused). Simple Dinner membership is stored explicitly in recipe_slot_ingredients under recipe_id='simple-dinner' (slots: simple-dinner::protein, simple-dinner::carb, simple-dinner::salad, simple-dinner::sauce).
-- recipes(id TEXT PK, title TEXT, subtitle TEXT, time_label TEXT, servings TEXT, image_url TEXT, tint TEXT, steps_json TEXT, notes TEXT, created_at TEXT)
+- recipes(id TEXT PK, title TEXT, subtitle TEXT, time_label TEXT, servings TEXT, image_url TEXT, tint TEXT, steps_json TEXT, notes TEXT, labels_json TEXT JSON array e.g. ["main"], created_at TEXT)
 - recipe_slots(id TEXT PK, recipe_id TEXT FK, label TEXT, amount TEXT, optional INT 0/1, sort_order INT)
 - recipe_slot_ingredients(slot_id TEXT FK, ingredient_id TEXT FK) -- multiple rows per slot = OR bucket (any 1 satisfies the slot)`;
 
@@ -62,6 +62,7 @@ const TOOLS = [
         tint: { type: 'string' },
         steps: { type: 'array', items: { type: 'string' } },
         notes: { type: 'string' },
+        labels: { type: 'array', items: { type: 'string' } },
         slots: {
           type: 'array',
           items: {

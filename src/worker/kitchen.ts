@@ -23,6 +23,7 @@ interface RecipeRow {
   tint: string;
   steps_json: string;
   notes: string;
+  labels_json: string;
 }
 
 interface SlotRow {
@@ -51,7 +52,7 @@ export function slugify(text: string): string {
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
     db.prepare('SELECT id, name, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
-    db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes FROM recipes ORDER BY title ASC'),
+    db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
   ]);
@@ -142,6 +143,14 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
         steps = [];
       }
 
+      let labels: string[] = [];
+      try {
+        const parsed = JSON.parse(row.labels_json);
+        if (Array.isArray(parsed)) labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+      } catch {
+        labels = [];
+      }
+
       return {
         id: row.id,
         title: row.title,
@@ -152,6 +161,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
         tint: row.tint,
         steps,
         notes: row.notes,
+        labels,
         slots,
         total_required,
         have_required,
@@ -245,6 +255,7 @@ export interface SaveRecipeInput {
   tint?: string;
   steps?: string[];
   notes?: string;
+  labels?: string[];
   slots: Array<{
     label: string;
     amount?: string;
@@ -255,11 +266,14 @@ export interface SaveRecipeInput {
 
 export async function saveRecipe(db: D1Database, input: SaveRecipeInput): Promise<string> {
   const id = input.id?.trim() || slugify(input.title);
+  const labels = Array.from(
+    new Set((input.labels ?? []).map((l) => l.toLowerCase().trim()).filter(Boolean))
+  );
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO recipes (id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO recipes (id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            title = excluded.title,
            subtitle = excluded.subtitle,
@@ -268,7 +282,8 @@ export async function saveRecipe(db: D1Database, input: SaveRecipeInput): Promis
            image_url = excluded.image_url,
            tint = excluded.tint,
            steps_json = excluded.steps_json,
-           notes = excluded.notes`
+           notes = excluded.notes,
+           labels_json = excluded.labels_json`
       )
       .bind(
         id,
@@ -279,7 +294,8 @@ export async function saveRecipe(db: D1Database, input: SaveRecipeInput): Promis
         input.image_url ?? '',
         input.tint ?? 'linear-gradient(160deg, #f8f4ee 0%, #f5f3f0 55%, #eef3f5 100%)',
         JSON.stringify(input.steps ?? []),
-        input.notes ?? ''
+        input.notes ?? '',
+        JSON.stringify(labels)
       ),
     db.prepare('DELETE FROM recipe_slots WHERE recipe_id = ?').bind(id),
   ];

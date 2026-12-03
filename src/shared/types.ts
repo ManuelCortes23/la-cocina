@@ -27,6 +27,7 @@ export interface Recipe {
   tint: string;
   steps: string[];
   notes: string;
+  labels: string[];
   slots: RecipeSlot[];
   total_required: number;
   have_required: number;

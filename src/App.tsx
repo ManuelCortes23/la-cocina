@@ -4,7 +4,6 @@ import { createIngredient, fetchKitchenState, updateStock } from './api';
 import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
 
 type Tab = 'recipes' | 'ingredients';
-type RecipeFilter = 'all' | 'recipe' | 'simple';
 type SortMode = 'percent' | 'missing';
 type IngView = 'all' | 'out' | 'have' | 'unused';
 
@@ -27,7 +26,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>('recipes');
-  const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('all');
+  const [recipeFilter, setRecipeFilter] = useState<string>('all');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
   const [ingView, setIngView] = useState<IngView>('all');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
@@ -82,9 +81,24 @@ export default function App() {
     [data, openRecipeId]
   );
 
+  const recipeLabels = useMemo(() => {
+    const order = ['main', 'breakfast', 'snack'];
+    const found = new Set<string>();
+    for (const r of data?.recipes ?? []) {
+      for (const l of r.labels) found.add(l);
+    }
+    const ordered = order.filter((l) => found.has(l));
+    for (const l of found) if (!ordered.includes(l)) ordered.push(l);
+    return ordered;
+  }, [data]);
+
   const sortedRecipes = useMemo(() => {
     if (!data) return [];
-    return [...data.recipes].sort((a, b) => {
+    const filtered =
+      recipeFilter === 'all' || recipeFilter === 'simple'
+        ? data.recipes
+        : data.recipes.filter((r) => r.labels.includes(recipeFilter));
+    return [...filtered].sort((a, b) => {
       if (sortMode === 'missing') {
         if (a.missing_required !== b.missing_required) return a.missing_required - b.missing_required;
         return b.completion_pct - a.completion_pct;
@@ -92,7 +106,7 @@ export default function App() {
       if (b.completion_pct !== a.completion_pct) return b.completion_pct - a.completion_pct;
       return a.missing_required - b.missing_required;
     });
-  }, [data, sortMode]);
+  }, [data, recipeFilter, sortMode]);
 
   async function handleToggleStock(id: string) {
     const item = ingMap.get(id);
@@ -244,13 +258,14 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'recipe', label: 'Recipes' },
-                    { id: 'simple', label: 'Simple Dinners' },
-                  ] as const
-                ).map((pill) => (
+                {[
+                  { id: 'all', label: 'All' },
+                  ...recipeLabels.map((l) => ({
+                    id: l,
+                    label: l.charAt(0).toUpperCase() + l.slice(1),
+                  })),
+                  { id: 'simple', label: 'Simple' },
+                ].map((pill) => (
                   <button
                     key={pill.id}
                     onClick={() => setRecipeFilter(pill.id)}
@@ -266,8 +281,8 @@ export default function App() {
               </div>
             </header>
 
-            {/* Simple Dinner Card (ONLY shown when 100% ready, or helpful empty note in Simple filter) */}
-            {recipeFilter !== 'recipe' && (
+            {/* Simple Dinner Card (shown on All, Main, or Simple) */}
+            {(recipeFilter === 'all' || recipeFilter === 'main' || recipeFilter === 'simple') && (
               <SimpleDinnerCard
                 state={data.simple_dinner}
                 showEmpty={recipeFilter === 'simple'}
@@ -306,9 +321,19 @@ export default function App() {
                           </div>
                         )}
                         <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
-                        <div className="absolute top-3.5 right-3.5">
+                        <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {r.labels.map((l) => (
+                              <span
+                                key={l}
+                                className="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide bg-white/80 text-[#1c1917] backdrop-blur-md"
+                              >
+                                {l}
+                              </span>
+                            ))}
+                          </div>
                           <span
-                            className={`px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md shadow-sm ${
+                            className={`px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md shadow-sm shrink-0 ${
                               ready
                                 ? 'bg-[#16a34a]/92 text-white'
                                 : 'bg-black/55 text-white'
@@ -316,7 +341,7 @@ export default function App() {
                           >
                             {ready
                               ? '100% Ready'
-                              : `${r.completion_pct}% · Missing ${r.missing_required}`}
+                              : `${r.completion_pct}% · Out ${r.missing_required}`}
                           </span>
                         </div>
                         <div className="absolute bottom-3.5 left-4 right-4 text-white">

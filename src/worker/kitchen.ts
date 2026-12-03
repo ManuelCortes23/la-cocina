@@ -3,12 +3,14 @@ import type {
   KitchenState,
   Recipe,
   RecipeSlot,
+  StockStatus,
 } from '../shared/types';
 
 interface IngredientRow {
   id: string;
   name: string;
   in_stock: number;
+  stock_status: StockStatus;
   is_perishable: number;
   labels_json: string;
 }
@@ -52,7 +54,7 @@ export function slugify(text: string): string {
 
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
-    db.prepare('SELECT id, name, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
+    db.prepare('SELECT id, name, in_stock, stock_status, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
     db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json, planned FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
@@ -65,7 +67,13 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
 
   const stockMap = new Map<string, boolean>();
   for (const row of ingRows) {
-    stockMap.set(row.id, Boolean(row.in_stock));
+    const status: StockStatus =
+      row.stock_status === 'have' || row.stock_status === 'low' || row.stock_status === 'out'
+        ? row.stock_status
+        : row.in_stock
+          ? 'have'
+          : 'out';
+    stockMap.set(row.id, status !== 'out');
   }
 
   const slotIngs = new Map<string, string[]>();
@@ -114,10 +122,18 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
       labels = [];
     }
 
+    const stock_status: StockStatus =
+      row.stock_status === 'have' || row.stock_status === 'low' || row.stock_status === 'out'
+        ? row.stock_status
+        : row.in_stock
+          ? 'have'
+          : 'out';
+
     return {
       id: row.id,
       name: row.name,
-      in_stock: Boolean(row.in_stock),
+      in_stock: stock_status !== 'out',
+      stock_status,
       is_perishable: Boolean(row.is_perishable),
       labels,
       used_in: Array.from(ingUsedIn.get(row.id) ?? []),
@@ -196,16 +212,29 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   };
 }
 
+export interface StockUpdate {
+  id: string;
+  stock_status?: StockStatus;
+  in_stock?: boolean;
+}
+
 export async function setIngredientsStock(
   db: D1Database,
-  updates: Array<{ id: string; in_stock: boolean }>
+  updates: StockUpdate[]
 ): Promise<void> {
   if (!updates.length) return;
-  const stmts = updates.map((u) =>
-    db
-      .prepare("UPDATE ingredients SET in_stock = ?, updated_at = datetime('now') WHERE id = ?")
-      .bind(u.in_stock ? 1 : 0, u.id)
-  );
+  const stmts = updates.map((u) => {
+    const status: StockStatus =
+      u.stock_status === 'have' || u.stock_status === 'low' || u.stock_status === 'out'
+        ? u.stock_status
+        : u.in_stock
+          ? 'have'
+          : 'out';
+    const inStock = status === 'out' ? 0 : 1;
+    return db
+      .prepare("UPDATE ingredients SET stock_status = ?, in_stock = ?, updated_at = datetime('now') WHERE id = ?")
+      .bind(status, inStock, u.id);
+  });
   await db.batch(stmts);
 }
 
@@ -226,6 +255,7 @@ export interface UpsertIngredientInput {
   id?: string;
   name: string;
   in_stock?: boolean;
+  stock_status?: StockStatus;
   is_perishable?: boolean;
   labels?: string[];
 }
@@ -238,13 +268,21 @@ export async function upsertIngredient(
   const labels = Array.from(
     new Set((input.labels ?? []).map((l) => l.toLowerCase().trim()).filter(Boolean))
   );
+  const status: StockStatus =
+    input.stock_status === 'have' || input.stock_status === 'low' || input.stock_status === 'out'
+      ? input.stock_status
+      : input.in_stock === false
+        ? 'out'
+        : 'have';
+  const inStock = status === 'out' ? 0 : 1;
   await db
     .prepare(
-      `INSERT INTO ingredients (id, name, in_stock, is_perishable, labels_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO ingredients (id, name, in_stock, stock_status, is_perishable, labels_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          in_stock = excluded.in_stock,
+         stock_status = excluded.stock_status,
          is_perishable = excluded.is_perishable,
          labels_json = excluded.labels_json,
          updated_at = datetime('now')`
@@ -252,7 +290,8 @@ export async function upsertIngredient(
     .bind(
       id,
       input.name.trim(),
-      input.in_stock === false ? 0 : 1,
+      inStock,
+      status,
       input.is_perishable === false ? 0 : 1,
       JSON.stringify(labels)
     )

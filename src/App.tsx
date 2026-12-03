@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
 import { createIngredient, deleteIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
-import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
+import type { Ingredient, KitchenState, Recipe, RecipeSlot, StockStatus } from './shared/types';
 
 type Tab = 'recipes' | 'ingredients';
 type SortMode = 'percent' | 'missing';
@@ -108,21 +108,30 @@ export default function App() {
     });
   }, [data, recipeFilter, sortMode]);
 
-  async function handleToggleStock(id: string) {
+  async function handleToggleStock(id: string, mode: 'buy' | 'cycle' = 'cycle') {
     const item = ingMap.get(id);
     if (!item || !data) return;
-    const nextVal = !item.in_stock;
+
+    const nextStatus: StockStatus =
+      mode === 'buy'
+        ? 'have'
+        : item.stock_status === 'have'
+          ? 'low'
+          : item.stock_status === 'low'
+            ? 'out'
+            : 'have';
+    const nextInStock = nextStatus !== 'out';
 
     // Optimistic update on ingredients for instant tactile feel
     setData({
       ...data,
       ingredients: data.ingredients.map((i) =>
-        i.id === id ? { ...i, in_stock: nextVal } : i
+        i.id === id ? { ...i, stock_status: nextStatus, in_stock: nextInStock } : i
       ),
     });
 
     try {
-      const fresh = await updateStock([{ id, in_stock: nextVal }]);
+      const fresh = await updateStock([{ id, stock_status: nextStatus }]);
       setData(fresh);
     } catch {
       const fresh = await fetchKitchenState().catch(() => null);
@@ -212,7 +221,7 @@ export default function App() {
   async function confirmMarkCooked() {
     const updates = Object.entries(depleteSelection)
       .filter(([, shouldDeplete]) => shouldDeplete)
-      .map(([id]) => ({ id, in_stock: false }));
+      .map(([id]) => ({ id, stock_status: 'out' as const }));
 
     setSaving(true);
     try {
@@ -762,7 +771,7 @@ function SlotRow({
 }: {
   slot: RecipeSlot;
   ingMap: Map<string, Ingredient>;
-  onToggle: (id: string) => void;
+  onToggle: (id: string, mode?: 'buy' | 'cycle') => void;
 }) {
   // Single-ingredient slot
   if (slot.ingredient_ids.length === 1) {
@@ -854,7 +863,7 @@ function IngredientsView({
   search: string;
   setSearch: (v: string) => void;
   saving: boolean;
-  onToggle: (id: string) => void;
+  onToggle: (id: string, mode?: 'buy' | 'cycle') => void;
   onDelete: (item: Ingredient) => void;
   onTogglePlanned: (id: string) => void;
   onClearPlanned: () => void;
@@ -870,13 +879,22 @@ function IngredientsView({
 
   const plannedRecipes = useMemo(() => recipes.filter((r) => r.planned), [recipes]);
 
-  // Honest, un-leaked totals for the 2-way segmented toggle
+  // Out tab shows both 'out' and 'low' (everything to buy/restock); Have tab shows 'have' and 'low'
   const allOut = useMemo(
-    () => ingredients.filter((i) => !i.in_stock).sort(sortByImpact),
+    () =>
+      ingredients
+        .filter((i) => i.stock_status !== 'have')
+        .sort(
+          (a, b) =>
+            b.used_in.length - a.used_in.length ||
+            Number(a.stock_status === 'low') - Number(b.stock_status === 'low') ||
+            Number(isStaple(b)) - Number(isStaple(a)) ||
+            a.name.localeCompare(b.name)
+        ),
     [ingredients]
   );
   const allHave = useMemo(
-    () => ingredients.filter((i) => i.in_stock).sort(sortByImpact),
+    () => ingredients.filter((i) => i.stock_status !== 'out').sort(sortByImpact),
     [ingredients]
   );
   const haveUnused = useMemo(
@@ -934,9 +952,12 @@ function IngredientsView({
 
     for (const r of plannedRecipes) {
       for (const slot of r.slots) {
-        if (slot.optional || slot.satisfied) continue;
+        if (slot.optional) continue;
         const ids = slot.ingredient_ids.filter((id) => ingMap.has(id));
         if (!ids.length) continue;
+        // Skip only if at least one ingredient in the slot is fully 'have'
+        const hasFull = ids.some((id) => ingMap.get(id)?.stock_status === 'have');
+        if (hasFull) continue;
         const isBucket = ids.length > 1;
         const key = isBucket ? `bucket::${[...ids].sort().join('|')}` : ids[0];
         const existing = map.get(key) ?? {
@@ -956,8 +977,17 @@ function IngredientsView({
     );
   }, [plannedRecipes, ingMap]);
 
-  function renderRow(item: Ingredient, emphasize = false) {
-    return <IngredientRow key={item.id} {...{ item, emphasize, onToggle, onDelete, saving }} />;
+  function renderRow(item: Ingredient, emphasize = false, mode: 'buy' | 'cycle' = 'cycle') {
+    return (
+      <IngredientRow
+        key={item.id}
+        item={item}
+        emphasize={emphasize}
+        onToggle={(id) => onToggle(id, mode)}
+        onDelete={onDelete}
+        saving={saving}
+      />
+    );
   }
 
   return (
@@ -1156,7 +1186,7 @@ function IngredientsView({
                     return (
                       <button
                         key={it.key}
-                        onClick={() => onToggle(ing.id)}
+                        onClick={() => onToggle(ing.id, 'buy')}
                         className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
                       >
                         <div className="min-w-0">
@@ -1183,8 +1213,14 @@ function IngredientsView({
                             For {forList.join(' + ')}
                           </div>
                         </div>
-                        <span className="px-3 py-1 rounded-full text-xs font-semibold shrink-0 bg-[#1c1917]/7 text-[#78716c]">
-                          Out
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                            ing.stock_status === 'low'
+                              ? 'bg-[#b45309]/14 text-[#b45309]'
+                              : 'bg-[#1c1917]/7 text-[#78716c]'
+                          }`}
+                        >
+                          {ing.stock_status === 'low' ? 'Low' : 'Out'}
                         </span>
                       </button>
                     );
@@ -1196,7 +1232,7 @@ function IngredientsView({
             <section className="space-y-2">
               {allOut.length > 0 ? (
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {allOut.map((i) => renderRow(i, true))}
+                  {allOut.map((i) => renderRow(i, true, 'buy'))}
                 </div>
               ) : (
                 <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
@@ -1228,7 +1264,7 @@ const DELETE_WIDTH = 80;
 function IngredientRow({ item, emphasize, onToggle, onDelete, saving }: {
   item: Ingredient;
   emphasize: boolean;
-  onToggle: (id: string) => void;
+  onToggle: (id: string, mode?: 'buy' | 'cycle') => void;
   onDelete: (item: Ingredient) => void;
   saving: boolean;
 }) {
@@ -1332,12 +1368,14 @@ function IngredientRow({ item, emphasize, onToggle, onDelete, saving }: {
           </div>
           <span
             className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-              item.in_stock
+              item.stock_status === 'have'
                 ? 'bg-[#15803d]/14 text-[#15803d]'
-                : 'bg-[#1c1917]/7 text-[#78716c]'
+                : item.stock_status === 'low'
+                  ? 'bg-[#b45309]/14 text-[#b45309]'
+                  : 'bg-[#1c1917]/7 text-[#78716c]'
             }`}
           >
-            {item.in_stock ? 'Have' : 'Out'}
+            {item.stock_status === 'have' ? 'Have' : item.stock_status === 'low' ? 'Low' : 'Out'}
           </span>
         </button>
         <button

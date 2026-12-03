@@ -1,7 +1,10 @@
+export type StockStatus = 'have' | 'low' | 'out';
+
 export interface Ingredient {
   id: string;
   name: string;
   in_stock: boolean;
+  stock_status: StockStatus;
   is_perishable: boolean;
   labels: string[];
   used_in: string[];

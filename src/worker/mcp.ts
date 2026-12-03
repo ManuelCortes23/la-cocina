@@ -7,7 +7,8 @@ import {
 } from './kitchen';
 
 const SCHEMA_SUMMARY = `SQLite tables in La Cocina (Cloudflare D1):
-- ingredients(id TEXT PK, name TEXT, in_stock INT 0/1, is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
+- ingredients(id TEXT PK, name TEXT, stock_status TEXT 'have'|'low'|'out', in_stock INT 0/1, is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
+  Stock semantics: 'have' and 'low' both count toward recipes (in_stock=1); 'low' and 'out' both appear on Out/shopping lists.
   Labels are pure user tags ("staple" exempts an item from Unused). Simple Dinner membership is stored explicitly in recipe_slot_ingredients under recipe_id='simple-dinner' (slots: simple-dinner::protein, simple-dinner::carb, simple-dinner::salad, simple-dinner::sauce).
 - recipes(id TEXT PK, title TEXT, subtitle TEXT, time_label TEXT, servings TEXT, image_url TEXT, tint TEXT, steps_json TEXT, notes TEXT, labels_json TEXT JSON array e.g. ["main"], planned INT 0/1, created_at TEXT)
 - recipe_slots(id TEXT PK, recipe_id TEXT FK, label TEXT, amount TEXT, optional INT 0/1, sort_order INT)
@@ -17,7 +18,7 @@ const TOOLS = [
   {
     name: 'get_state',
     description:
-      'Returns the full live kitchen snapshot: all recipes with completion %, missing/satisfied slots, Simple Dinner readiness, and all ingredients with stock status and recipe usage counts.',
+      'Returns the full live kitchen snapshot: all recipes with completion %, missing/satisfied slots, Simple Dinner readiness, and all ingredients with stock_status ("have" | "low" | "out") and recipe usage counts. TIP: When processing a grocery receipt, photo, or haul, ALWAYS call get_state first to match existing ingredient IDs before calling set_stock or adding new items.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -27,7 +28,7 @@ const TOOLS = [
   {
     name: 'set_stock',
     description:
-      'Toggle whether one or more ingredients are currently in stock (binary Have / Out).',
+      'Set stock status for one or more ingredients ("have", "low", or "out"). "low" counts as available for recipes AND shows up alongside "out" items when shopping. When updating from a grocery receipt, match existing IDs from get_state first and set bought items to stock_status: "have".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,9 +38,17 @@ const TOOLS = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Ingredient slug ID, e.g. flank-steak' },
-              in_stock: { type: 'boolean' },
+              stock_status: {
+                type: 'string',
+                enum: ['have', 'low', 'out'],
+                description: '3-state stock level: have, low, or out',
+              },
+              in_stock: {
+                type: 'boolean',
+                description: 'Legacy boolean fallback (true => have, false => out)',
+              },
             },
-            required: ['id', 'in_stock'],
+            required: ['id'],
           },
         },
       },

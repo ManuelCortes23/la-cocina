@@ -6,7 +6,7 @@ import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/type
 type Tab = 'recipes' | 'ingredients';
 type RecipeFilter = 'all' | 'recipe' | 'simple';
 type SortMode = 'percent' | 'missing';
-type IngView = 'all' | 'shopping' | 'have' | 'unused';
+type IngView = 'all' | 'out' | 'have' | 'unused';
 
 const AURAS = {
   recipes: {
@@ -448,7 +448,7 @@ export default function App() {
                     {missingSlots.length > 0 ? (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-                          Missing ({missingSlots.length}) · tap if you bought it
+                          Out ({missingSlots.length}) · tap if you bought it
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
                           {missingSlots.map((slot) => (
@@ -471,7 +471,7 @@ export default function App() {
                     {haveSlots.length > 0 && (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
-                          In Your Kitchen ({haveSlots.length})
+                          Have ({haveSlots.length})
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden opacity-90">
                           {haveSlots.map((slot) => (
@@ -824,7 +824,7 @@ function IngredientsView({
 
   const pills: Array<{ id: IngView; label: string }> = [
     { id: 'all', label: 'All' },
-    { id: 'shopping', label: `Shopping (${outAll.length})` },
+    { id: 'out', label: `Out (${outAll.length})` },
     { id: 'have', label: `Have (${haveAll.length})` },
     { id: 'unused', label: `Unused (${haveUnused.length})` },
   ];
@@ -962,7 +962,7 @@ function IngredientsView({
               <section className="space-y-2">
                 <div className="px-1 flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    In Kitchen
+                    Have
                   </span>
                   <span className="text-xs text-[#78716c]">{haveAll.length}</span>
                 </div>
@@ -978,7 +978,7 @@ function IngredientsView({
               <section className="space-y-2">
                 <div className="px-1 flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Out · Most Recipes First
+                    Out
                   </span>
                   <span className="text-xs text-[#78716c]">{outAll.length}</span>
                 </div>
@@ -992,10 +992,13 @@ function IngredientsView({
           </>
         )}
 
-        {ingView === 'shopping' && (
+        {ingView === 'out' && (
           <section className="space-y-2">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-              Out · Most Recipes First ({outAll.length})
+            <div className="px-1 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                Out
+              </span>
+              <span className="text-xs text-[#78716c]">{outAll.length}</span>
             </div>
             <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
               {outAll.map((i) => (
@@ -1007,8 +1010,11 @@ function IngredientsView({
 
         {ingView === 'have' && (
           <section className="space-y-2">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-              In Kitchen ({haveAll.length})
+            <div className="px-1 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                Have
+              </span>
+              <span className="text-xs text-[#78716c]">{haveAll.length}</span>
             </div>
             {haveAll.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
@@ -1018,7 +1024,7 @@ function IngredientsView({
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
-                Nothing marked in stock yet.
+                Nothing marked Have yet.
               </div>
             )}
           </section>
@@ -1027,7 +1033,7 @@ function IngredientsView({
         {ingView === 'unused' && (
           <section className="space-y-2">
             <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-              In Kitchen · Not in Any Recipe
+              Have · Not in Any Recipe
             </div>
             {haveUnused.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">

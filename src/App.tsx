@@ -32,7 +32,6 @@ export default function App() {
   const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
   const [ingView, setIngView] = useState<IngView>('impact');
-  const [showStaples, setShowStaples] = useState(false);
   const [search, setSearch] = useState('');
 
   const [pickedProtein, setPickedProtein] = useState<string | null>(null);
@@ -351,8 +350,6 @@ export default function App() {
             ingredients={data.ingredients}
             ingView={ingView}
             setIngView={setIngView}
-            showStaples={showStaples}
-            setShowStaples={setShowStaples}
             search={search}
             setSearch={setSearch}
             saving={saving}
@@ -750,8 +747,6 @@ function IngredientsView({
   ingredients,
   ingView,
   setIngView,
-  showStaples,
-  setShowStaples,
   search,
   setSearch,
   saving,
@@ -761,8 +756,6 @@ function IngredientsView({
   ingredients: Ingredient[];
   ingView: IngView;
   setIngView: (v: IngView) => void;
-  showStaples: boolean;
-  setShowStaples: (v: boolean) => void;
   search: string;
   setSearch: (v: string) => void;
   saving: boolean;
@@ -774,7 +767,6 @@ function IngredientsView({
   const visible = useMemo(
     () =>
       ingredients.filter((i) => {
-        if (!showStaples && i.is_staple) return false;
         if (!q) return true;
         return (
           i.name.toLowerCase().includes(q) ||
@@ -782,7 +774,7 @@ function IngredientsView({
           i.used_in.some((u) => u.toLowerCase().includes(q))
         );
       }),
-    [ingredients, showStaples, q]
+    [ingredients, q]
   );
 
   const outHighImpact = useMemo(
@@ -885,19 +877,11 @@ function IngredientsView({
   return (
     <div className="space-y-4">
       <header className="space-y-3">
-        <div className="flex items-end justify-between gap-2">
-          <div>
-            <p className="text-xs font-medium text-[#78716c]">Home Pantry</p>
-            <h1 className="text-[28px] font-bold tracking-tight text-[#1c1917] leading-tight">
-              Ingredients
-            </h1>
-          </div>
-          <button
-            onClick={() => setShowStaples(!showStaples)}
-            className="glass-pill px-3 py-1.5 rounded-full text-xs font-medium text-[#57534e]"
-          >
-            {showStaples ? 'Hide Staples' : 'Show Staples'}
-          </button>
+        <div>
+          <p className="text-xs font-medium text-[#78716c]">Home Pantry</p>
+          <h1 className="text-[28px] font-bold tracking-tight text-[#1c1917] leading-tight">
+            Ingredients
+          </h1>
         </div>
 
         {/* Search + Quick Add */}
@@ -1056,16 +1040,32 @@ function IngredientsView({
           })}
 
         {ingView === 'shopping' && (
-          <section className="space-y-2">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-              Shopping List · Ranked by Recipe Impact
-            </div>
-            <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-              {[...outHighImpact, ...outUnused].map((i) => (
-                <Row key={i.id} item={i} emphasize />
-              ))}
-            </div>
-          </section>
+          <>
+            <section className="space-y-2">
+              <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                Shopping List · Ranked by Recipe Impact
+              </div>
+              <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                {[...outHighImpact, ...outUnused].map((i) => (
+                  <Row key={i.id} item={i} emphasize />
+                ))}
+              </div>
+            </section>
+            {visibleStaples.some((i) => !i.in_stock) && (
+              <section className="space-y-2">
+                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                  Pantry Staples (Out)
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {visibleStaples
+                    .filter((i) => !i.in_stock)
+                    .map((i) => (
+                      <Row key={i.id} item={i} />
+                    ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
 
         {ingView === 'have' && (
@@ -1080,6 +1080,20 @@ function IngredientsView({
                 ))}
               </div>
             </section>
+            {visibleStaples.some((i) => i.in_stock) && (
+              <section className="space-y-2">
+                <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                  Pantry Staples ({visibleStaples.filter((i) => i.in_stock).length})
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {visibleStaples
+                    .filter((i) => i.in_stock)
+                    .map((i) => (
+                      <Row key={i.id} item={i} />
+                    ))}
+                </div>
+              </section>
+            )}
             {haveUnused.length > 0 && (
               <section className="space-y-2">
                 <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">

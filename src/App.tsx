@@ -980,6 +980,22 @@ function IngredientsView({
                 </div>
               )}
             </section>
+
+            {outUnused.length > 0 && (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#78716c]">
+                    Out · Standalone Items
+                  </span>
+                  <span className="text-xs text-[#78716c]">{outUnused.length}</span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {outUnused.map((i) => (
+                    <Row key={i.id} item={i} />
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
 

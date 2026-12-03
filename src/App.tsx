@@ -313,7 +313,7 @@ export default function App() {
                   onClick={() => setSortMode((s) => (s === 'percent' ? 'missing' : 'percent'))}
                   className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-[#57534e] hover:text-[#1c1917] transition shrink-0"
                 >
-                  {sortMode === 'percent' ? '% Ready ↓' : 'Missing ↑'}
+                  {sortMode === 'percent' ? '% Ready ↓' : 'Needed ↑'}
                 </button>
               </div>
 
@@ -401,7 +401,7 @@ export default function App() {
                           >
                             {ready
                               ? '100% Ready'
-                              : `${r.completion_pct}% · Out ${r.missing_required}`}
+                              : `${r.completion_pct}% · Need ${r.missing_required}`}
                           </span>
                         </div>
                         <div className="absolute bottom-3.5 left-4 right-4 text-white">
@@ -538,7 +538,7 @@ export default function App() {
                     {missingSlots.length > 0 ? (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-                          Out ({missingSlots.length}) · tap if you bought it
+                          Need ({missingSlots.length}) · tap if you bought it
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
                           {missingSlots.map((slot) => (
@@ -561,7 +561,7 @@ export default function App() {
                     {haveSlots.length > 0 && (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
-                          Have ({haveSlots.length})
+                          Stocked ({haveSlots.length})
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden opacity-90">
                           {haveSlots.map((slot) => (
@@ -614,7 +614,7 @@ export default function App() {
                   <div className="glass-card rounded-[26px] p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-[#1c1917]">
-                        Mark used-up perishables as Out?
+                        Mark used-up perishables as Need?
                       </span>
                       <button
                         onClick={() => setDepleteOpen(false)}
@@ -647,7 +647,7 @@ export default function App() {
                                   : 'bg-[#1c1917]/6 text-[#78716c]'
                               }`}
                             >
-                              {checked ? 'Out: ' : 'Keep: '}
+                              {checked ? 'Need: ' : 'Keep: '}
                               {ing.name}
                             </button>
                           );
@@ -1023,7 +1023,7 @@ function IngredientsView({
           )}
         </form>
 
-        {/* 2-way Segmented Control: Out | Have */}
+        {/* 2-way Segmented Control: Need | Stocked */}
         {!q && (
           <div className="grid grid-cols-2 p-1 rounded-full glass-pill">
             <button
@@ -1032,7 +1032,7 @@ function IngredientsView({
                 ingView === 'out' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
               }`}
             >
-              Out ({allOut.length})
+              Need ({allOut.length})
             </button>
             <button
               onClick={() => setIngView('have')}
@@ -1040,7 +1040,7 @@ function IngredientsView({
                 ingView === 'have' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
               }`}
             >
-              Have ({allHave.length})
+              Stocked ({allHave.length})
             </button>
           </div>
         )}
@@ -1056,7 +1056,7 @@ function IngredientsView({
                   : 'glass-pill text-[#57534e]'
               }`}
             >
-              All Out
+              All Needed
             </button>
             {recipes.map((r) => (
               <button
@@ -1220,7 +1220,7 @@ function IngredientsView({
                               : 'bg-[#1c1917]/7 text-[#78716c]'
                           }`}
                         >
-                          {ing.stock_status === 'low' ? 'Low' : 'Out'}
+                          {ing.stock_status === 'low' ? 'Low' : 'Need'}
                         </span>
                       </button>
                     );
@@ -1249,7 +1249,7 @@ function IngredientsView({
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
-                Nothing marked Have{selectedLabel ? ' in this filter' : ' yet'}.
+                Nothing marked Stocked{selectedLabel ? ' in this filter' : ' yet'}.
               </div>
             )}
           </section>
@@ -1375,7 +1375,11 @@ function IngredientRow({ item, emphasize, onToggle, onDelete, saving }: {
                   : 'bg-[#1c1917]/7 text-[#78716c]'
             }`}
           >
-            {item.stock_status === 'have' ? 'Have' : item.stock_status === 'low' ? 'Low' : 'Out'}
+            {item.stock_status === 'have'
+              ? 'Stocked'
+              : item.stock_status === 'low'
+                ? 'Low'
+                : 'Need'}
           </span>
         </button>
         <button

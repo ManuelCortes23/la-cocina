@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
 import { createIngredient, deleteIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
 import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
 
@@ -975,65 +975,8 @@ function IngredientsView({
     { id: 'unused', label: `Unused (${haveUnused.length})` },
   ];
 
-  function Row({ item, emphasize }: { item: Ingredient; emphasize?: boolean }) {
-    const count = item.used_in.length;
-    const staple = isStaple(item);
-    return (
-      <div className="flex items-center">
-        <button
-          onClick={() => onToggle(item.id)}
-          className="min-w-0 flex-1 px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
-              {item.labels.map((label) => (
-                <span
-                  key={label}
-                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
-            <div className="text-xs mt-0.5 truncate">
-              {staple && count === 0 ? (
-                <span className="text-[#78716c]">Pantry staple</span>
-              ) : count === 0 ? (
-                <span className="text-[#b45309] font-medium">Not in any recipe</span>
-              ) : (
-                <span
-                  className={
-                    emphasize && count >= 2 ? 'text-[#0369a1] font-semibold' : 'text-[#78716c]'
-                  }
-                >
-                  Works for {count} · {item.used_in.join(', ')}
-                </span>
-              )}
-            </div>
-          </div>
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-              item.in_stock
-                ? 'bg-[#15803d]/14 text-[#15803d]'
-                : 'bg-[#1c1917]/7 text-[#78716c]'
-            }`}
-          >
-            {item.in_stock ? 'Have' : 'Out'}
-          </span>
-        </button>
-        <button
-          type="button"
-          aria-label={`Delete ${item.name}`}
-          title={`Delete ${item.name}`}
-          disabled={saving}
-          onClick={() => onDelete(item)}
-          className="shrink-0 p-3 text-stone-500 hover:text-red-700 disabled:opacity-50"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </div>
-    );
+  function renderRow(item: Ingredient, emphasize = false) {
+    return <IngredientRow key={item.id} {...{ item, emphasize, onToggle, onDelete, saving }} />;
   }
 
   return (
@@ -1125,9 +1068,7 @@ function IngredientsView({
                   <span className="text-xs text-[#78716c]">{haveAll.length}</span>
                 </div>
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {haveAll.map((i) => (
-                    <Row key={i.id} item={i} />
-                  ))}
+                  {haveAll.map((i) => renderRow(i))}
                 </div>
               </section>
             )}
@@ -1141,9 +1082,7 @@ function IngredientsView({
                   <span className="text-xs text-[#78716c]">{outAll.length}</span>
                 </div>
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outAll.map((i) => (
-                    <Row key={i.id} item={i} emphasize />
-                  ))}
+                  {outAll.map((i) => renderRow(i, true))}
                 </div>
               </section>
             )}
@@ -1276,9 +1215,7 @@ function IngredientsView({
                   <span className="text-xs text-[#78716c]">{outAll.length}</span>
                 </div>
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outAll.map((i) => (
-                    <Row key={i.id} item={i} emphasize />
-                  ))}
+                  {outAll.map((i) => renderRow(i, true))}
                 </div>
               </section>
             )}
@@ -1295,9 +1232,7 @@ function IngredientsView({
             </div>
             {haveAll.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveAll.map((i) => (
-                  <Row key={i.id} item={i} />
-                ))}
+                {haveAll.map((i) => renderRow(i))}
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
@@ -1314,9 +1249,7 @@ function IngredientsView({
             </div>
             {haveUnused.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveUnused.map((i) => (
-                  <Row key={i.id} item={i} />
-                ))}
+                {haveUnused.map((i) => renderRow(i))}
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
@@ -1325,6 +1258,140 @@ function IngredientsView({
             )}
           </section>
         )}
+      </div>
+    </div>
+  );
+}
+
+const DELETE_WIDTH = 80;
+
+function IngredientRow({ item, emphasize, onToggle, onDelete, saving }: {
+  item: Ingredient;
+  emphasize: boolean;
+  onToggle: (id: string) => void;
+  onDelete: (item: Ingredient) => void;
+  saving: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const suppressTap = useRef(false);
+  const offset = dragOffset ?? (open ? -DELETE_WIDTH : 0);
+  const count = item.used_in.length;
+  const staple = item.labels.includes('staple');
+
+  return (
+    <div
+      className="relative overflow-hidden"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'Delete') {
+          e.preventDefault();
+          setOpen(true);
+        } else if (e.key === 'Escape' || e.key === 'ArrowRight') {
+          e.currentTarget.querySelector('button')?.focus();
+          setOpen(false);
+        }
+      }}
+    >
+      <div
+        className={dragOffset === null ? 'motion-safe:transition-transform duration-150' : ''}
+        style={{ transform: `translateX(${offset}px)` }}
+      >
+        <button
+          className="w-full touch-pan-y select-none px-4 py-3 flex items-center justify-between gap-3 text-left"
+          aria-keyshortcuts="ArrowLeft Delete"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            start.current = { x: e.clientX, y: e.clientY };
+            suppressTap.current = false;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!start.current || !e.isPrimary) return;
+            const dx = e.clientX - start.current.x;
+            const dy = e.clientY - start.current.y;
+            if (!suppressTap.current) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+              suppressTap.current = true;
+              if (Math.abs(dy) >= Math.abs(dx)) {
+                start.current = null;
+                return;
+              }
+            }
+            setDragOffset(Math.max(-DELETE_WIDTH, Math.min(0, (open ? -DELETE_WIDTH : 0) + dx)));
+          }}
+          onPointerUp={(e) => {
+            if (!e.isPrimary) return;
+            if (start.current && suppressTap.current) {
+              const dx = e.clientX - start.current.x;
+              if (Math.abs(dx) >= 32) setOpen(dx < 0);
+            }
+            start.current = null;
+            setDragOffset(null);
+          }}
+          onPointerCancel={() => {
+            start.current = null;
+            setDragOffset(null);
+          }}
+          onClick={(e) => {
+            if (e.detail && suppressTap.current) return;
+            if (open) setOpen(false);
+            else onToggle(item.id);
+          }}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-semibold text-[#1c1917] truncate">{item.name}</span>
+              {item.labels.map((label) => (
+                <span
+                  key={label}
+                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="text-xs mt-0.5 truncate">
+              {staple && count === 0 ? (
+                <span className="text-[#78716c]">Pantry staple</span>
+              ) : count === 0 ? (
+                <span className="text-[#b45309] font-medium">Not in any recipe</span>
+              ) : (
+                <span
+                  className={
+                    emphasize && count >= 2 ? 'text-[#0369a1] font-semibold' : 'text-[#78716c]'
+                  }
+                >
+                  Works for {count} · {item.used_in.join(', ')}
+                </span>
+              )}
+            </div>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+              item.in_stock
+                ? 'bg-[#15803d]/14 text-[#15803d]'
+                : 'bg-[#1c1917]/7 text-[#78716c]'
+            }`}
+          >
+            {item.in_stock ? 'Have' : 'Out'}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={`Delete ${item.name}`}
+          aria-hidden={!open}
+          tabIndex={open ? 0 : -1}
+          disabled={!open || saving}
+          onClick={() => { setOpen(false); onDelete(item); }}
+          style={{ width: DELETE_WIDTH }}
+          className="absolute inset-y-0 left-full bg-red-600 text-sm font-semibold text-white"
+        >
+          Delete
+        </button>
       </div>
     </div>
   );

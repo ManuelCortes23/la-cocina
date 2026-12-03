@@ -32,9 +32,9 @@ export interface Recipe {
   labels: string[];
   planned: boolean;
   slots: RecipeSlot[];
-  total_required: number;
-  stocked_required: number;
-  needed_required: number;
+  total_count: number;
+  stocked_count: number;
+  needed_count: number;
   completion_pct: number;
 }
 

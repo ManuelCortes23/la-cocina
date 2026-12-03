@@ -100,11 +100,11 @@ export default function App() {
         : data.recipes.filter((r) => r.labels.includes(recipeFilter));
     return [...filtered].sort((a, b) => {
       if (sortMode === 'needed') {
-        if (a.needed_required !== b.needed_required) return a.needed_required - b.needed_required;
+        if (a.needed_count !== b.needed_count) return a.needed_count - b.needed_count;
         return b.completion_pct - a.completion_pct;
       }
       if (b.completion_pct !== a.completion_pct) return b.completion_pct - a.completion_pct;
-      return a.needed_required - b.needed_required;
+      return a.needed_count - b.needed_count;
     });
   }, [data, recipeFilter, sortMode]);
 
@@ -399,7 +399,7 @@ export default function App() {
                           >
                             {ready
                               ? '100% Ready'
-                              : `${r.completion_pct}% · Need ${r.needed_required}`}
+                              : `${r.completion_pct}% · Need ${r.needed_count}`}
                           </span>
                         </div>
                         <div className="absolute bottom-3.5 left-4 right-4 text-white">
@@ -418,7 +418,7 @@ export default function App() {
                             ready ? 'text-[#15803d]' : 'text-[#1c1917]'
                           }`}
                         >
-                          {r.stocked_required}/{r.total_required}
+                          {r.stocked_count}/{r.total_count}
                         </span>
                       </div>
                     </button>
@@ -512,8 +512,8 @@ export default function App() {
                       : 'bg-black/60 text-white'
                   }`}
                 >
-                  {openRecipe.completion_pct}% · {openRecipe.stocked_required}/
-                  {openRecipe.total_required}
+                  {openRecipe.completion_pct}% · {openRecipe.stocked_count}/
+                  {openRecipe.total_count}
                 </span>
               </div>
               <div className="absolute bottom-4 left-5 right-5 text-white">

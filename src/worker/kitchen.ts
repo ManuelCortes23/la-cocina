@@ -140,11 +140,11 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     .map((row) => {
       const slots = slotsByRecipe.get(row.id) ?? [];
       const required = slots.filter((s) => !s.optional);
-      const total_required = required.length;
-      const stocked_required = required.filter((s) => s.stocked).length;
-      const needed_required = total_required - stocked_required;
+      const total_count = required.length;
+      const stocked_count = required.filter((s) => s.stocked).length;
+      const needed_count = total_count - stocked_count;
       const completion_pct =
-        total_required === 0 ? 100 : Math.round((stocked_required / total_required) * 100);
+        total_count === 0 ? 100 : Math.round((stocked_count / total_count) * 100);
 
       let steps: string[] = [];
       try {
@@ -177,9 +177,9 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
         labels,
         planned: Boolean(row.planned),
         slots,
-        total_required,
-        stocked_required,
-        needed_required,
+        total_count,
+        stocked_count,
+        needed_count,
         completion_pct,
       };
     });

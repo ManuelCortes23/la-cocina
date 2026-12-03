@@ -1,4 +1,4 @@
-const CACHE = 'la-cocina-v1';
+const CACHE = 'la-cocina-v2';
 const CORE = ['/', '/manifest.webmanifest', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

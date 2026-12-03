@@ -6,7 +6,7 @@ import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/type
 type Tab = 'recipes' | 'ingredients';
 type RecipeFilter = 'all' | 'recipe' | 'simple';
 type SortMode = 'percent' | 'missing';
-type IngView = 'impact' | 'category' | 'shopping' | 'have' | 'unused';
+type IngView = 'all' | 'shopping' | 'have' | 'unused';
 
 const AURAS = {
   recipes: {
@@ -21,8 +21,6 @@ const AURAS = {
   },
 };
 
-const CATEGORY_ORDER = ['Protein', 'Produce', 'Pantry', 'Dairy', 'Spices'];
-
 export default function App() {
   const [data, setData] = useState<KitchenState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,7 +29,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('recipes');
   const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
-  const [ingView, setIngView] = useState<IngView>('impact');
+  const [ingView, setIngView] = useState<IngView>('all');
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   const [pickedProtein, setPickedProtein] = useState<string | null>(null);
@@ -352,6 +351,8 @@ export default function App() {
             ingredients={data.ingredients}
             ingView={ingView}
             setIngView={setIngView}
+            selectedLabel={selectedLabel}
+            setSelectedLabel={setSelectedLabel}
             search={search}
             setSearch={setSearch}
             saving={saving}
@@ -749,6 +750,8 @@ function IngredientsView({
   ingredients,
   ingView,
   setIngView,
+  selectedLabel,
+  setSelectedLabel,
   search,
   setSearch,
   saving,
@@ -758,6 +761,8 @@ function IngredientsView({
   ingredients: Ingredient[];
   ingView: IngView;
   setIngView: (v: IngView) => void;
+  selectedLabel: string | null;
+  setSelectedLabel: (l: string | null) => void;
   search: string;
   setSearch: (v: string) => void;
   saving: boolean;
@@ -766,18 +771,30 @@ function IngredientsView({
 }) {
   const q = search.trim().toLowerCase();
 
+  const allLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const i of ingredients) {
+      for (const l of i.labels) {
+        counts.set(l, (counts.get(l) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([label]) => label);
+  }, [ingredients]);
+
   const visible = useMemo(
     () =>
       ingredients.filter((i) => {
+        if (selectedLabel && !i.labels.includes(selectedLabel)) return false;
         if (!q) return true;
         return (
           i.name.toLowerCase().includes(q) ||
-          i.category.toLowerCase().includes(q) ||
           i.labels.some((l) => l.toLowerCase().includes(q)) ||
           i.used_in.some((u) => u.toLowerCase().includes(q))
         );
       }),
-    [ingredients, q]
+    [ingredients, selectedLabel, q]
   );
 
   const isStaple = (i: Ingredient) => i.labels.includes('staple');
@@ -806,19 +823,11 @@ function IngredientsView({
   );
 
   const pills: Array<{ id: IngView; label: string }> = [
-    { id: 'impact', label: 'Smart View' },
-    { id: 'category', label: 'By Category' },
+    { id: 'all', label: 'All' },
     { id: 'shopping', label: `Shopping (${outAll.length})` },
     { id: 'have', label: `Have (${haveAll.length})` },
     { id: 'unused', label: `Unused (${haveUnused.length})` },
   ];
-
-  const categories = useMemo(() => {
-    const found = new Set(visible.map((i) => i.category));
-    const ordered = CATEGORY_ORDER.filter((c) => found.has(c));
-    for (const c of found) if (!ordered.includes(c)) ordered.push(c);
-    return ordered;
-  }, [visible]);
 
   function Row({ item, emphasize }: { item: Ingredient; emphasize?: boolean }) {
     const count = item.used_in.length;
@@ -915,10 +924,39 @@ function IngredientsView({
             </button>
           ))}
         </div>
+
+        {/* Label Filter Chips (zero duplicates) */}
+        {allLabels.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              onClick={() => setSelectedLabel(null)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap transition ${
+                selectedLabel === null
+                  ? 'bg-[#1c1917]/15 text-[#1c1917]'
+                  : 'text-[#78716c] hover:text-[#1c1917]'
+              }`}
+            >
+              All labels
+            </button>
+            {allLabels.map((label) => (
+              <button
+                key={label}
+                onClick={() => setSelectedLabel(selectedLabel === label ? null : label)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap transition ${
+                  selectedLabel === label
+                    ? 'bg-[#1c1917] text-white'
+                    : 'bg-white/55 text-[#57534e] hover:bg-white/80'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       <div className="space-y-5">
-        {ingView === 'impact' && (
+        {ingView === 'all' && (
           <>
             {haveAll.length > 0 && (
               <section className="space-y-2">
@@ -953,36 +991,6 @@ function IngredientsView({
             )}
           </>
         )}
-
-        {ingView === 'category' &&
-          categories.map((cat) => {
-            const items = visible
-              .filter((i) => i.category === cat)
-              .sort(
-                (a, b) =>
-                  Number(b.in_stock) - Number(a.in_stock) ||
-                  b.used_in.length - a.used_in.length ||
-                  a.name.localeCompare(b.name)
-              );
-            const stocked = items.filter((i) => i.in_stock).length;
-            return (
-              <section key={cat} className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    {cat}
-                  </span>
-                  <span className="text-xs text-[#78716c]">
-                    {stocked}/{items.length} have
-                  </span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {items.map((i) => (
-                    <Row key={i.id} item={i} />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
 
         {ingView === 'shopping' && (
           <section className="space-y-2">

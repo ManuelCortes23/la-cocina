@@ -8,7 +8,6 @@ import type {
 interface IngredientRow {
   id: string;
   name: string;
-  category: string;
   in_stock: number;
   is_perishable: number;
   labels_json: string;
@@ -51,7 +50,7 @@ export function slugify(text: string): string {
 
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
-    db.prepare('SELECT id, name, category, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
+    db.prepare('SELECT id, name, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
     db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
@@ -123,7 +122,6 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     return {
       id: row.id,
       name: row.name,
-      category: row.category,
       in_stock: Boolean(row.in_stock),
       is_perishable: Boolean(row.is_perishable),
       labels,
@@ -199,7 +197,6 @@ export async function setIngredientsStock(
 export interface UpsertIngredientInput {
   id?: string;
   name: string;
-  category?: string;
   in_stock?: boolean;
   is_perishable?: boolean;
   labels?: string[];
@@ -215,11 +212,10 @@ export async function upsertIngredient(
   );
   await db
     .prepare(
-      `INSERT INTO ingredients (id, name, category, in_stock, is_perishable, labels_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO ingredients (id, name, in_stock, is_perishable, labels_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
-         category = excluded.category,
          in_stock = excluded.in_stock,
          is_perishable = excluded.is_perishable,
          labels_json = excluded.labels_json,
@@ -228,7 +224,6 @@ export async function upsertIngredient(
     .bind(
       id,
       input.name.trim(),
-      input.category ?? 'Pantry',
       input.in_stock === false ? 0 : 1,
       input.is_perishable === false ? 0 : 1,
       JSON.stringify(labels)

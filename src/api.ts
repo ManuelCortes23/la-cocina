@@ -20,7 +20,6 @@ export async function updateStock(
 
 export async function createIngredient(input: {
   name: string;
-  category?: string;
   in_stock?: boolean;
   labels?: string[];
 }): Promise<KitchenState> {

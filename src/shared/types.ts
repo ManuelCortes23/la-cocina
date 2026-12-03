@@ -1,7 +1,6 @@
 export interface Ingredient {
   id: string;
   name: string;
-  category: string;
   in_stock: boolean;
   is_perishable: boolean;
   labels: string[];

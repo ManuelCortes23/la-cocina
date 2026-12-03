@@ -26,7 +26,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>('recipes');
-  const [recipeFilter, setRecipeFilter] = useState<string>('all');
+  const [recipeFilter, setRecipeFilter] = useState<string>('main');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
   const [ingView, setIngView] = useState<IngView>('need');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);

@@ -97,7 +97,7 @@ body {
   border-color: rgba(28, 25, 23, 0.065);
 }
 
-.hairline > :not(:first-child) {
+.hairline > * {
   border-color: rgba(28, 25, 23, 0.065);
 }
 

@@ -5,7 +5,7 @@ import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/type
 
 type Tab = 'recipes' | 'ingredients';
 type SortMode = 'percent' | 'missing';
-type IngView = 'all' | 'out' | 'have' | 'unused';
+type IngView = 'out' | 'have';
 
 const AURAS = {
   recipes: {
@@ -28,7 +28,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('recipes');
   const [recipeFilter, setRecipeFilter] = useState<string>('all');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
-  const [ingView, setIngView] = useState<IngView>('all');
+  const [ingView, setIngView] = useState<IngView>('out');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
@@ -861,8 +861,63 @@ function IngredientsView({
   onAdd: (e: React.FormEvent) => void;
 }) {
   const q = search.trim().toLowerCase();
+  const isStaple = (i: Ingredient) => i.labels.includes('staple');
+
+  const sortByImpact = (a: Ingredient, b: Ingredient) =>
+    b.used_in.length - a.used_in.length ||
+    Number(isStaple(b)) - Number(isStaple(a)) ||
+    a.name.localeCompare(b.name);
 
   const plannedRecipes = useMemo(() => recipes.filter((r) => r.planned), [recipes]);
+
+  // Honest, un-leaked totals for the 2-way segmented toggle
+  const allOut = useMemo(
+    () => ingredients.filter((i) => !i.in_stock).sort(sortByImpact),
+    [ingredients]
+  );
+  const allHave = useMemo(
+    () => ingredients.filter((i) => i.in_stock).sort(sortByImpact),
+    [ingredients]
+  );
+  const haveUnused = useMemo(
+    () =>
+      allHave
+        .filter((i) => !isStaple(i) && i.used_in.length === 0)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [allHave]
+  );
+
+  // Global search across both Have and Out when typing in the search box
+  const searchResults = useMemo(() => {
+    if (!q) return [];
+    return ingredients
+      .filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.labels.some((l) => l.toLowerCase().includes(q)) ||
+          i.used_in.some((u) => u.toLowerCase().includes(q))
+      )
+      .sort((a, b) => Number(a.in_stock) - Number(b.in_stock) || sortByImpact(a, b));
+  }, [ingredients, q]);
+
+  // Labels present among Have items (for Have tab filter row)
+  const haveLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const i of allHave) {
+      for (const l of i.labels) {
+        counts.set(l, (counts.get(l) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([label]) => label);
+  }, [allHave]);
+
+  const filteredHave = useMemo(() => {
+    if (!selectedLabel) return allHave;
+    if (selectedLabel === '__unused__') return haveUnused;
+    return allHave.filter((i) => i.labels.includes(selectedLabel));
+  }, [allHave, haveUnused, selectedLabel]);
 
   const plannedOutItems = useMemo(() => {
     if (!plannedRecipes.length) return [];
@@ -896,84 +951,10 @@ function IngredientsView({
       }
     }
 
-    return Array.from(map.values())
-      .filter((item) => {
-        if (selectedLabel) {
-          const matchesLabel = item.ingredientIds.some((id) =>
-            ingMap.get(id)?.labels.includes(selectedLabel)
-          );
-          if (!matchesLabel) return false;
-        }
-        if (!q) return true;
-        return (
-          item.label.toLowerCase().includes(q) ||
-          item.ingredientIds.some((id) => ingMap.get(id)?.name.toLowerCase().includes(q)) ||
-          Array.from(item.forRecipes).some((t) => t.toLowerCase().includes(q))
-        );
-      })
-      .sort((a, b) => b.forRecipes.size - a.forRecipes.size || a.label.localeCompare(b.label));
-  }, [plannedRecipes, ingMap, selectedLabel, q]);
-
-  const allLabels = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const i of ingredients) {
-      for (const l of i.labels) {
-        counts.set(l, (counts.get(l) ?? 0) + 1);
-      }
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([label]) => label);
-  }, [ingredients]);
-
-  const visible = useMemo(
-    () =>
-      ingredients.filter((i) => {
-        if (selectedLabel && !i.labels.includes(selectedLabel)) return false;
-        if (!q) return true;
-        return (
-          i.name.toLowerCase().includes(q) ||
-          i.labels.some((l) => l.toLowerCase().includes(q)) ||
-          i.used_in.some((u) => u.toLowerCase().includes(q))
-        );
-      }),
-    [ingredients, selectedLabel, q]
-  );
-
-  const isStaple = (i: Ingredient) => i.labels.includes('staple');
-
-  const sortByImpact = (a: Ingredient, b: Ingredient) =>
-    b.used_in.length - a.used_in.length ||
-    Number(isStaple(b)) - Number(isStaple(a)) ||
-    a.name.localeCompare(b.name);
-
-  const haveAll = useMemo(
-    () => visible.filter((i) => i.in_stock).sort(sortByImpact),
-    [visible]
-  );
-
-  const outAll = useMemo(
-    () => visible.filter((i) => !i.in_stock).sort(sortByImpact),
-    [visible]
-  );
-
-  const haveUnused = useMemo(
-    () =>
-      visible
-        .filter((i) => i.in_stock && !isStaple(i) && i.used_in.length === 0)
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [visible]
-  );
-
-  const pills: Array<{ id: IngView; label: string }> = [
-    { id: 'all', label: 'All' },
-    {
-      id: 'out',
-      label: `Out (${plannedRecipes.length ? plannedOutItems.length : outAll.length})`,
-    },
-    { id: 'have', label: `Have (${haveAll.length})` },
-    { id: 'unused', label: `Unused (${haveUnused.length})` },
-  ];
+    return Array.from(map.values()).sort(
+      (a, b) => b.forRecipes.size - a.forRecipes.size || a.label.localeCompare(b.label)
+    );
+  }, [plannedRecipes, ingMap]);
 
   function renderRow(item: Ingredient, emphasize = false) {
     return <IngredientRow key={item.id} {...{ item, emphasize, onToggle, onDelete, saving }} />;
@@ -1012,41 +993,92 @@ function IngredientsView({
           )}
         </form>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {pills.map((p) => (
+        {/* 2-way Segmented Control: Out | Have */}
+        {!q && (
+          <div className="grid grid-cols-2 p-1 rounded-full glass-pill">
             <button
-              key={p.id}
-              onClick={() => setIngView(p.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
-                ingView === p.id ? 'bg-[#1c1917] text-white shadow-sm' : 'glass-pill text-[#57534e]'
+              onClick={() => setIngView('out')}
+              className={`py-2 rounded-full text-xs font-semibold transition ${
+                ingView === 'out' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
               }`}
             >
-              {p.label}
+              Out ({allOut.length})
             </button>
-          ))}
-        </div>
+            <button
+              onClick={() => setIngView('have')}
+              className={`py-2 rounded-full text-xs font-semibold transition ${
+                ingView === 'have' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
+              }`}
+            >
+              Have ({allHave.length})
+            </button>
+          </div>
+        )}
 
-        {/* Label Filter Chips (zero duplicates) */}
-        {allLabels.length > 0 && (
+        {/* Single Contextual Filter Row */}
+        {!q && ingView === 'out' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              onClick={onClearPlanned}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                plannedRecipes.length === 0
+                  ? 'bg-[#1c1917]/14 text-[#1c1917]'
+                  : 'glass-pill text-[#57534e]'
+              }`}
+            >
+              All Out
+            </button>
+            {recipes.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => onTogglePlanned(r.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                  r.planned
+                    ? 'bg-[#1c1917] text-white shadow-sm'
+                    : 'glass-pill text-[#57534e]'
+                }`}
+              >
+                {r.planned ? '✓ ' : ''}
+                {r.title}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!q && ingView === 'have' && (haveLabels.length > 0 || haveUnused.length > 0) && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setSelectedLabel(null)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
                 selectedLabel === null
-                  ? 'bg-[#1c1917]/15 text-[#1c1917]'
-                  : 'text-[#78716c] hover:text-[#1c1917]'
+                  ? 'bg-[#1c1917]/14 text-[#1c1917]'
+                  : 'glass-pill text-[#57534e]'
               }`}
             >
-              All labels
+              All
             </button>
-            {allLabels.map((label) => (
+            {haveUnused.length > 0 && (
+              <button
+                onClick={() =>
+                  setSelectedLabel(selectedLabel === '__unused__' ? null : '__unused__')
+                }
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                  selectedLabel === '__unused__'
+                    ? 'bg-[#b45309] text-white shadow-sm'
+                    : 'bg-[#b45309]/12 text-[#b45309]'
+                }`}
+              >
+                Unused ({haveUnused.length})
+              </button>
+            )}
+            {haveLabels.map((label) => (
               <button
                 key={label}
                 onClick={() => setSelectedLabel(selectedLabel === label ? null : label)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap transition ${
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize whitespace-nowrap transition ${
                   selectedLabel === label
-                    ? 'bg-[#1c1917] text-white'
-                    : 'bg-white/55 text-[#57534e] hover:bg-white/80'
+                    ? 'bg-[#1c1917] text-white shadow-sm'
+                    : 'glass-pill text-[#57534e]'
                 }`}
               >
                 {label}
@@ -1056,204 +1088,132 @@ function IngredientsView({
         )}
       </header>
 
-      <div className="space-y-5">
-        {ingView === 'all' && (
-          <>
-            {haveAll.length > 0 && (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Have
-                  </span>
-                  <span className="text-xs text-[#78716c]">{haveAll.length}</span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {haveAll.map((i) => renderRow(i))}
-                </div>
-              </section>
-            )}
-
-            {outAll.length > 0 && (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Out
-                  </span>
-                  <span className="text-xs text-[#78716c]">{outAll.length}</span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outAll.map((i) => renderRow(i, true))}
-                </div>
-              </section>
-            )}
-          </>
-        )}
-
-        {ingView === 'out' && (
-          <div className="space-y-4">
-            {/* Recipe-oriented multi-select pills (persisted in D1) */}
-            <section className="space-y-2">
-              <div className="px-1 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#78716c]">
-                  Filter by recipes
-                </span>
-                {plannedRecipes.length > 0 && (
-                  <button
-                    onClick={onClearPlanned}
-                    className="text-xs font-semibold text-[#78716c] underline underline-offset-2"
-                  >
-                    Clear ({plannedRecipes.length})
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {recipes.map((r) => (
-                  <button
-                    key={r.id}
-                    onClick={() => onTogglePlanned(r.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
-                      r.planned
-                        ? 'bg-[#1c1917] text-white shadow-sm'
-                        : 'glass-pill text-[#57534e]'
-                    }`}
-                  >
-                    {r.planned ? '✓ ' : ''}
-                    {r.title}
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {plannedRecipes.length > 0 ? (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Out for selected recipes
-                  </span>
-                  <span className="text-xs text-[#78716c]">{plannedOutItems.length}</span>
-                </div>
-                {plannedOutItems.length === 0 ? (
-                  <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
-                    ✓ You have everything for the selected recipes.
-                  </div>
-                ) : (
-                  <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                    {plannedOutItems.map((it) => {
-                      const forList = Array.from(it.forRecipes);
-                      if (it.isBucket) {
-                        return (
-                          <div key={it.key} className="px-4 py-3 space-y-2">
-                            <div className="text-xs font-semibold text-[#b45309]">
-                              Pick 1 · {forList.join(' + ')}
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {it.ingredientIds.map((id) => {
-                                const ing = ingMap.get(id);
-                                if (!ing) return null;
-                                return (
-                                  <button
-                                    key={id}
-                                    onClick={() => onToggle(id)}
-                                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1c1917]/8 text-[#1c1917] active:opacity-70 transition"
-                                  >
-                                    + {ing.name}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      const ing = ingMap.get(it.ingredientIds[0]);
-                      if (!ing) return null;
-                      return (
-                        <button
-                          key={it.key}
-                          onClick={() => onToggle(ing.id)}
-                          className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-semibold text-[#1c1917] truncate">
-                                {ing.name}
-                              </span>
-                              {ing.labels.map((label) => (
-                                <span
-                                  key={label}
-                                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
-                                >
-                                  {label}
-                                </span>
-                              ))}
-                            </div>
-                            <div
-                              className={`text-xs mt-0.5 truncate ${
-                                forList.length > 1
-                                  ? 'text-[#0369a1] font-semibold'
-                                  : 'text-[#78716c]'
-                              }`}
-                            >
-                              For {forList.join(' + ')}
-                            </div>
-                          </div>
-                          <span className="px-3 py-1 rounded-full text-xs font-semibold shrink-0 bg-[#1c1917]/7 text-[#78716c]">
-                            Out
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            ) : (
-              <section className="space-y-2">
-                <div className="px-1 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                    Out
-                  </span>
-                  <span className="text-xs text-[#78716c]">{outAll.length}</span>
-                </div>
-                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {outAll.map((i) => renderRow(i, true))}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
-
-        {ingView === 'have' && (
+      <div className="space-y-4">
+        {/* Global Search Results (searches both Have & Out) */}
+        {q ? (
           <section className="space-y-2">
             <div className="px-1 flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                Have
+                Matching "{search.trim()}"
               </span>
-              <span className="text-xs text-[#78716c]">{haveAll.length}</span>
+              <span className="text-xs text-[#78716c]">{searchResults.length}</span>
             </div>
-            {haveAll.length > 0 ? (
+            {searchResults.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveAll.map((i) => renderRow(i))}
+                {searchResults.map((i) => renderRow(i))}
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
-                Nothing marked Have yet.
+                Not in your list yet — tap <strong>Add</strong> above to add it.
               </div>
             )}
           </section>
-        )}
+        ) : ingView === 'out' ? (
+          plannedRecipes.length > 0 ? (
+            <section className="space-y-2">
+              <div className="px-1 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                  Needed for {plannedRecipes.length}{' '}
+                  {plannedRecipes.length === 1 ? 'recipe' : 'recipes'}
+                </span>
+                <span className="text-xs text-[#78716c]">{plannedOutItems.length}</span>
+              </div>
+              {plannedOutItems.length === 0 ? (
+                <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
+                  ✓ You have everything for the selected recipes.
+                </div>
+              ) : (
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {plannedOutItems.map((it) => {
+                    const forList = Array.from(it.forRecipes);
+                    if (it.isBucket) {
+                      return (
+                        <div key={it.key} className="px-4 py-3 space-y-2">
+                          <div className="text-xs font-semibold text-[#b45309]">
+                            Pick 1 · {forList.join(' + ')}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {it.ingredientIds.map((id) => {
+                              const ing = ingMap.get(id);
+                              if (!ing) return null;
+                              return (
+                                <button
+                                  key={id}
+                                  onClick={() => onToggle(id)}
+                                  className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1c1917]/8 text-[#1c1917] active:opacity-70 transition"
+                                >
+                                  + {ing.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
 
-        {ingView === 'unused' && (
+                    const ing = ingMap.get(it.ingredientIds[0]);
+                    if (!ing) return null;
+                    return (
+                      <button
+                        key={it.key}
+                        onClick={() => onToggle(ing.id)}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-semibold text-[#1c1917] truncate">
+                              {ing.name}
+                            </span>
+                            {ing.labels.map((label) => (
+                              <span
+                                key={label}
+                                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
+                              >
+                                {label}
+                              </span>
+                            ))}
+                          </div>
+                          <div
+                            className={`text-xs mt-0.5 truncate ${
+                              forList.length > 1
+                                ? 'text-[#0369a1] font-semibold'
+                                : 'text-[#78716c]'
+                            }`}
+                          >
+                            For {forList.join(' + ')}
+                          </div>
+                        </div>
+                        <span className="px-3 py-1 rounded-full text-xs font-semibold shrink-0 bg-[#1c1917]/7 text-[#78716c]">
+                          Out
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="space-y-2">
+              {allOut.length > 0 ? (
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {allOut.map((i) => renderRow(i, true))}
+                </div>
+              ) : (
+                <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
+                  ✓ Everything is stocked!
+                </div>
+              )}
+            </section>
+          )
+        ) : (
           <section className="space-y-2">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-              Have · Not in Any Recipe
-            </div>
-            {haveUnused.length > 0 ? (
+            {filteredHave.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {haveUnused.map((i) => renderRow(i))}
+                {filteredHave.map((i) => renderRow(i))}
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
-                Zero unused ingredients right now.
+                Nothing marked Have{selectedLabel ? ' in this filter' : ' yet'}.
               </div>
             )}
           </section>

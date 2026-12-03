@@ -103,8 +103,6 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     }
   }
 
-  const SIMPLE_ROLES = new Set(['protein', 'carb', 'salad', 'sauce']);
-
   const ingredients: Ingredient[] = ingRows.map((row) => {
     let labels: string[] = [];
     try {
@@ -114,59 +112,64 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
       labels = [];
     }
 
-    const used = Array.from(ingUsedIn.get(row.id) ?? []);
-    if (labels.some((l) => SIMPLE_ROLES.has(l))) {
-      used.push('Simple Dinner');
-    }
-
     return {
       id: row.id,
       name: row.name,
       in_stock: Boolean(row.in_stock),
       is_perishable: Boolean(row.is_perishable),
       labels,
-      used_in: used,
+      used_in: Array.from(ingUsedIn.get(row.id) ?? []),
     };
   });
 
-  const recipes: Recipe[] = recRows.map((row) => {
-    const slots = slotsByRecipe.get(row.id) ?? [];
-    const required = slots.filter((s) => !s.optional);
-    const total_required = required.length;
-    const have_required = required.filter((s) => s.satisfied).length;
-    const missing_required = total_required - have_required;
-    const completion_pct = total_required === 0 ? 100 : Math.round((have_required / total_required) * 100);
+  const ingById = new Map(ingredients.map((i) => [i.id, i]));
 
-    let steps: string[] = [];
-    try {
-      const parsed = JSON.parse(row.steps_json);
-      if (Array.isArray(parsed)) steps = parsed.map(String);
-    } catch {
-      steps = [];
-    }
+  const recipes: Recipe[] = recRows
+    .filter((row) => row.id !== 'simple-dinner')
+    .map((row) => {
+      const slots = slotsByRecipe.get(row.id) ?? [];
+      const required = slots.filter((s) => !s.optional);
+      const total_required = required.length;
+      const have_required = required.filter((s) => s.satisfied).length;
+      const missing_required = total_required - have_required;
+      const completion_pct = total_required === 0 ? 100 : Math.round((have_required / total_required) * 100);
 
-    return {
-      id: row.id,
-      title: row.title,
-      subtitle: row.subtitle,
-      time_label: row.time_label,
-      servings: row.servings,
-      image_url: row.image_url,
-      tint: row.tint,
-      steps,
-      notes: row.notes,
-      slots,
-      total_required,
-      have_required,
-      missing_required,
-      completion_pct,
-    };
-  });
+      let steps: string[] = [];
+      try {
+        const parsed = JSON.parse(row.steps_json);
+        if (Array.isArray(parsed)) steps = parsed.map(String);
+      } catch {
+        steps = [];
+      }
 
-  const bases = ingredients.filter((i) => i.in_stock && i.labels.includes('salad'));
-  const proteins = ingredients.filter((i) => i.in_stock && i.labels.includes('protein'));
-  const carbs = ingredients.filter((i) => i.in_stock && i.labels.includes('carb'));
-  const sauces = ingredients.filter((i) => i.in_stock && i.labels.includes('sauce'));
+      return {
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle,
+        time_label: row.time_label,
+        servings: row.servings,
+        image_url: row.image_url,
+        tint: row.tint,
+        steps,
+        notes: row.notes,
+        slots,
+        total_required,
+        have_required,
+        missing_required,
+        completion_pct,
+      };
+    });
+
+  const sdSlots = slotsByRecipe.get('simple-dinner') ?? [];
+  const stockedInSlot = (slotId: string) =>
+    (sdSlots.find((s) => s.id === slotId)?.ingredient_ids ?? [])
+      .map((id) => ingById.get(id))
+      .filter((i): i is Ingredient => Boolean(i && i.in_stock));
+
+  const proteins = stockedInSlot('simple-dinner::protein');
+  const carbs = stockedInSlot('simple-dinner::carb');
+  const bases = stockedInSlot('simple-dinner::salad');
+  const sauces = stockedInSlot('simple-dinner::sauce');
 
   return {
     recipes,

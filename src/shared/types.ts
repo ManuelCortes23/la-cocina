@@ -1,10 +1,9 @@
-export type StockStatus = 'have' | 'low' | 'out';
+export type Stock = 'stocked' | 'low' | 'need';
 
 export interface Ingredient {
   id: string;
   name: string;
-  in_stock: boolean;
-  stock_status: StockStatus;
+  stock: Stock;
   is_perishable: boolean;
   labels: string[];
   used_in: string[];
@@ -17,7 +16,7 @@ export interface RecipeSlot {
   optional: boolean;
   sort_order: number;
   ingredient_ids: string[];
-  satisfied: boolean;
+  stocked: boolean;
 }
 
 export interface Recipe {
@@ -34,14 +33,14 @@ export interface Recipe {
   planned: boolean;
   slots: RecipeSlot[];
   total_required: number;
-  have_required: number;
-  missing_required: number;
+  stocked_required: number;
+  needed_required: number;
   completion_pct: number;
 }
 
 export interface SimpleDinnerState {
   ready: boolean;
-  bases: Ingredient[];
+  salads: Ingredient[];
   proteins: Ingredient[];
   carbs: Ingredient[];
   sauces: Ingredient[];

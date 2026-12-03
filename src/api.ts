@@ -1,4 +1,4 @@
-import type { KitchenState, StockStatus } from './shared/types';
+import type { KitchenState, Stock } from './shared/types';
 
 export async function fetchKitchenState(): Promise<KitchenState> {
   const res = await fetch('/api/state');
@@ -7,7 +7,7 @@ export async function fetchKitchenState(): Promise<KitchenState> {
 }
 
 export async function updateStock(
-  updates: Array<{ id: string; stock_status: StockStatus }>
+  updates: Array<{ id: string; stock: Stock }>
 ): Promise<KitchenState> {
   const res = await fetch('/api/ingredients/stock', {
     method: 'POST',
@@ -32,7 +32,7 @@ export async function updatePlanned(
 
 export async function createIngredient(input: {
   name: string;
-  in_stock?: boolean;
+  stock?: Stock;
   labels?: string[];
 }): Promise<KitchenState> {
   const res = await fetch('/api/ingredients', {
@@ -46,11 +46,9 @@ export async function createIngredient(input: {
 }
 
 export async function deleteIngredient(id: string): Promise<KitchenState> {
-  const res = await fetch(`/api/ingredients/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (res.status === 409) {
-    const body = (await res.json()) as { error: string };
-    throw new Error(body.error);
-  }
+  const res = await fetch(`/api/ingredients/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
   if (!res.ok) throw new Error(`Failed to delete ingredient (${res.status})`);
   return res.json();
 }

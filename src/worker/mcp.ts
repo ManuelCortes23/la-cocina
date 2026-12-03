@@ -4,11 +4,12 @@ import {
   saveRecipe,
   setIngredientsStock,
   type SaveRecipeInput,
+  type StockUpdate,
 } from './kitchen';
 
 const SCHEMA_SUMMARY = `SQLite tables in La Cocina (Cloudflare D1):
-- ingredients(id TEXT PK, name TEXT, stock_status TEXT 'have'|'low'|'out', in_stock INT 0/1, is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
-  Stock semantics: 'have' and 'low' both count toward recipes (in_stock=1); 'low' and 'out' both appear on Out/shopping lists.
+- ingredients(id TEXT PK, name TEXT, stock TEXT 'stocked'|'low'|'need', is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
+  Stock semantics: 'stocked' and 'low' both count toward recipes; 'low' and 'need' both appear in the Need list.
   Labels are pure user tags ("staple" exempts an item from Unused). Simple Dinner membership is stored explicitly in recipe_slot_ingredients under recipe_id='simple-dinner' (slots: simple-dinner::protein, simple-dinner::carb, simple-dinner::salad, simple-dinner::sauce).
 - recipes(id TEXT PK, title TEXT, subtitle TEXT, time_label TEXT, servings TEXT, image_url TEXT, tint TEXT, steps_json TEXT, notes TEXT, labels_json TEXT JSON array e.g. ["main"], planned INT 0/1, created_at TEXT)
 - recipe_slots(id TEXT PK, recipe_id TEXT FK, label TEXT, amount TEXT, optional INT 0/1, sort_order INT)
@@ -18,7 +19,7 @@ const TOOLS = [
   {
     name: 'get_state',
     description:
-      'Returns the full live kitchen snapshot: all recipes with completion %, missing/satisfied slots, Simple Dinner readiness, and all ingredients with stock_status ("have" | "low" | "out") and recipe usage counts. TIP: When processing a grocery receipt, photo, or haul, ALWAYS call get_state first to match existing ingredient IDs before calling set_stock or adding new items.',
+      'Returns the full live kitchen snapshot: all recipes with completion_pct, planned, labels, and stocked/needed slots; simple_dinner readiness; and all ingredients with stock ("stocked" | "low" | "need") and used_in. TIP: When processing a grocery receipt, photo, or haul, ALWAYS call get_state first to match existing ingredient IDs before calling set_stock or adding new items.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -28,7 +29,7 @@ const TOOLS = [
   {
     name: 'set_stock',
     description:
-      'Set stock status for one or more ingredients ("have", "low", or "out"). "low" counts as available for recipes AND shows up alongside "out" items when shopping. When updating from a grocery receipt, match existing IDs from get_state first and set bought items to stock_status: "have".',
+      'Set stock level for one or more ingredients ("stocked", "low", or "need"). "low" counts toward recipes AND appears alongside "need" items when shopping. When updating from a grocery receipt, match existing IDs from get_state first and set bought items to stock: "stocked".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -38,17 +39,13 @@ const TOOLS = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Ingredient slug ID, e.g. flank-steak' },
-              stock_status: {
+              stock: {
                 type: 'string',
-                enum: ['have', 'low', 'out'],
-                description: '3-state stock level: have, low, or out',
-              },
-              in_stock: {
-                type: 'boolean',
-                description: 'Legacy boolean fallback (true => have, false => out)',
+                enum: ['stocked', 'low', 'need'],
+                description: 'Stock level: stocked, low, or need',
               },
             },
-            required: ['id'],
+            required: ['id', 'stock'],
           },
         },
       },
@@ -170,7 +167,7 @@ export async function handleMcpRequest(req: Request, db: D1Database): Promise<Re
       if (name === 'get_state') {
         output = await getKitchenState(db);
       } else if (name === 'set_stock') {
-        const updates = (args.updates ?? []) as Array<{ id: string; in_stock: boolean }>;
+        const updates = (args.updates ?? []) as StockUpdate[];
         await setIngredientsStock(db, updates);
         output = { ok: true, updated: updates.length };
       } else if (name === 'save_recipe') {

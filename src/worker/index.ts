@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import type { Stock } from '../shared/types';
 import {
   getKitchenState,
   runRawSql,
@@ -30,9 +31,7 @@ app.get('/api/state', async (c) => {
 });
 
 app.post('/api/ingredients/stock', async (c) => {
-  const body = await c.req.json<{
-    updates: Array<{ id: string; stock_status?: 'have' | 'low' | 'out'; in_stock?: boolean }>;
-  }>();
+  const body = await c.req.json<{ updates: Array<{ id: string; stock: Stock }> }>();
   await setIngredientsStock(c.env.DB, body.updates ?? []);
   const state = await getKitchenState(c.env.DB);
   return c.json(state);

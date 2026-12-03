@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
 import { createIngredient, deleteIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
-import type { Ingredient, KitchenState, Recipe, RecipeSlot, StockStatus } from './shared/types';
+import type { Ingredient, KitchenState, Recipe, RecipeSlot, Stock } from './shared/types';
 
 type Tab = 'recipes' | 'ingredients';
-type SortMode = 'percent' | 'missing';
-type IngView = 'out' | 'have';
+type SortMode = 'percent' | 'needed';
+type IngView = 'need' | 'stocked';
 
 const AURAS = {
   recipes: {
@@ -28,7 +28,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('recipes');
   const [recipeFilter, setRecipeFilter] = useState<string>('all');
   const [sortMode, setSortMode] = useState<SortMode>('percent');
-  const [ingView, setIngView] = useState<IngView>('out');
+  const [ingView, setIngView] = useState<IngView>('need');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
@@ -99,12 +99,12 @@ export default function App() {
         ? data.recipes
         : data.recipes.filter((r) => r.labels.includes(recipeFilter));
     return [...filtered].sort((a, b) => {
-      if (sortMode === 'missing') {
-        if (a.missing_required !== b.missing_required) return a.missing_required - b.missing_required;
+      if (sortMode === 'needed') {
+        if (a.needed_required !== b.needed_required) return a.needed_required - b.needed_required;
         return b.completion_pct - a.completion_pct;
       }
       if (b.completion_pct !== a.completion_pct) return b.completion_pct - a.completion_pct;
-      return a.missing_required - b.missing_required;
+      return a.needed_required - b.needed_required;
     });
   }, [data, recipeFilter, sortMode]);
 
@@ -112,26 +112,24 @@ export default function App() {
     const item = ingMap.get(id);
     if (!item || !data) return;
 
-    const nextStatus: StockStatus =
+    const nextStock: Stock =
       mode === 'buy'
-        ? 'have'
-        : item.stock_status === 'have'
+        ? 'stocked'
+        : item.stock === 'stocked'
           ? 'low'
-          : item.stock_status === 'low'
-            ? 'out'
-            : 'have';
-    const nextInStock = nextStatus !== 'out';
+          : item.stock === 'low'
+            ? 'need'
+            : 'stocked';
 
-    // Optimistic update on ingredients for instant tactile feel
     setData({
       ...data,
       ingredients: data.ingredients.map((i) =>
-        i.id === id ? { ...i, stock_status: nextStatus, in_stock: nextInStock } : i
+        i.id === id ? { ...i, stock: nextStock } : i
       ),
     });
 
     try {
-      const fresh = await updateStock([{ id, stock_status: nextStatus }]);
+      const fresh = await updateStock([{ id, stock: nextStock }]);
       setData(fresh);
     } catch {
       const fresh = await fetchKitchenState().catch(() => null);
@@ -196,7 +194,7 @@ export default function App() {
     if (!trimmed) return;
     setSaving(true);
     try {
-      const fresh = await createIngredient({ name: trimmed, in_stock: true });
+      const fresh = await createIngredient({ name: trimmed, stock: 'stocked' });
       setData(fresh);
       setSearch('');
     } finally {
@@ -209,7 +207,7 @@ export default function App() {
     for (const slot of recipe.slots) {
       for (const ingId of slot.ingredient_ids) {
         const ing = ingMap.get(ingId);
-        if (ing && ing.in_stock && ing.is_perishable && !ing.labels.includes('staple')) {
+        if (ing && ing.stock !== 'need' && ing.is_perishable && !ing.labels.includes('staple')) {
           preselected[ing.id] = true;
         }
       }
@@ -221,7 +219,7 @@ export default function App() {
   async function confirmMarkCooked() {
     const updates = Object.entries(depleteSelection)
       .filter(([, shouldDeplete]) => shouldDeplete)
-      .map(([id]) => ({ id, stock_status: 'out' as const }));
+      .map(([id]) => ({ id, stock: 'need' as const }));
 
     setSaving(true);
     try {
@@ -245,10 +243,10 @@ export default function App() {
     );
   }, [data]);
 
-  const unusedHaveCount = useMemo(() => {
+  const unusedStockedCount = useMemo(() => {
     if (!data) return 0;
     return data.ingredients.filter(
-      (i) => i.in_stock && !i.labels.includes('staple') && i.used_in.length === 0
+      (i) => i.stock !== 'need' && !i.labels.includes('staple') && i.used_in.length === 0
     ).length;
   }, [data]);
 
@@ -310,7 +308,7 @@ export default function App() {
                   </h1>
                 </div>
                 <button
-                  onClick={() => setSortMode((s) => (s === 'percent' ? 'missing' : 'percent'))}
+                  onClick={() => setSortMode((s) => (s === 'percent' ? 'needed' : 'percent'))}
                   className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-[#57534e] hover:text-[#1c1917] transition shrink-0"
                 >
                   {sortMode === 'percent' ? '% Ready ↓' : 'Needed ↑'}
@@ -401,7 +399,7 @@ export default function App() {
                           >
                             {ready
                               ? '100% Ready'
-                              : `${r.completion_pct}% · Need ${r.missing_required}`}
+                              : `${r.completion_pct}% · Need ${r.needed_required}`}
                           </span>
                         </div>
                         <div className="absolute bottom-3.5 left-4 right-4 text-white">
@@ -420,7 +418,7 @@ export default function App() {
                             ready ? 'text-[#15803d]' : 'text-[#1c1917]'
                           }`}
                         >
-                          {r.have_required}/{r.total_required}
+                          {r.stocked_required}/{r.total_required}
                         </span>
                       </div>
                     </button>
@@ -470,8 +468,8 @@ export default function App() {
             }`}
           >
             Ingredients
-            {unusedHaveCount > 0 && (
-              <span className="opacity-70 ml-1">· {unusedHaveCount}</span>
+            {unusedStockedCount > 0 && (
+              <span className="opacity-70 ml-1">· {unusedStockedCount}</span>
             )}
           </button>
         </nav>
@@ -514,7 +512,7 @@ export default function App() {
                       : 'bg-black/60 text-white'
                   }`}
                 >
-                  {openRecipe.completion_pct}% · {openRecipe.have_required}/
+                  {openRecipe.completion_pct}% · {openRecipe.stocked_required}/
                   {openRecipe.total_required}
                 </span>
               </div>
@@ -531,17 +529,17 @@ export default function App() {
             <div className="px-5 py-5 space-y-5 flex-1">
               {/* Missing slots */}
               {(() => {
-                const missingSlots = openRecipe.slots.filter((s) => !s.satisfied);
-                const haveSlots = openRecipe.slots.filter((s) => s.satisfied);
+                const needSlots = openRecipe.slots.filter((s) => !s.stocked);
+                const stockedSlots = openRecipe.slots.filter((s) => s.stocked);
                 return (
                   <>
-                    {missingSlots.length > 0 ? (
+                    {needSlots.length > 0 ? (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#b45309]">
-                          Need ({missingSlots.length}) · tap if you bought it
+                          Need ({needSlots.length}) · tap if you bought it
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                          {missingSlots.map((slot) => (
+                          {needSlots.map((slot) => (
                             <SlotRow
                               key={slot.id}
                               slot={slot}
@@ -558,13 +556,13 @@ export default function App() {
                       </div>
                     )}
 
-                    {haveSlots.length > 0 && (
+                    {stockedSlots.length > 0 && (
                       <section className="space-y-2">
                         <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
-                          Stocked ({haveSlots.length})
+                          Stocked ({stockedSlots.length})
                         </div>
                         <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden opacity-90">
-                          {haveSlots.map((slot) => (
+                          {stockedSlots.map((slot) => (
                             <SlotRow
                               key={slot.id}
                               slot={slot}
@@ -715,7 +713,7 @@ function SimpleDinnerCard({
             {activeProtein.name.replace(' fillets', '')} + {activeCarb.name}
           </h3>
           <p className="text-xs text-[#6b6661] mt-0.5">
-            With {state.bases.map((b) => b.name.toLowerCase()).join(', ')}
+            With {state.salads.map((s) => s.name.toLowerCase()).join(', ')}
             {activeCarb.id === 'spaghetti' && hasPesto ? ' + basil pesto' : ''}
           </p>
         </div>
@@ -786,12 +784,12 @@ function SlotRow({
         <div className="flex items-center gap-2.5 min-w-0">
           <span
             className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
-              slot.satisfied
+              slot.stocked
                 ? 'bg-[#15803d] text-white'
                 : 'border border-[#b45309] text-[#b45309]'
             }`}
           >
-            {slot.satisfied ? '✓' : '+'}
+            {slot.stocked ? '✓' : '+'}
           </span>
           <span className="text-sm font-medium text-[#1c1917] truncate">
             {label}
@@ -808,7 +806,7 @@ function SlotRow({
     <div className="px-4 py-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-[#57534e]">
-          {slot.satisfied ? 'Any 1 ready' : 'Pick any 1 · tap if bought'}
+          {slot.stocked ? 'Any 1 stocked' : 'Pick any 1 · tap if bought'}
         </span>
         <span className="text-xs text-[#78716c]">{slot.amount}</span>
       </div>
@@ -821,13 +819,16 @@ function SlotRow({
               key={id}
               onClick={() => onToggle(id)}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
-                ing.in_stock
+                ing.stock === 'stocked'
                   ? 'bg-[#15803d]/15 text-[#15803d]'
-                  : 'bg-[#1c1917]/7 text-[#57534e]'
+                  : ing.stock === 'low'
+                    ? 'bg-[#b45309]/14 text-[#b45309]'
+                    : 'bg-[#1c1917]/7 text-[#57534e]'
               }`}
             >
-              {ing.in_stock ? '✓ ' : '+ '}
+              {ing.stock !== 'need' ? '✓ ' : '+ '}
               {ing.name}
+              {ing.stock === 'low' ? ' (Low)' : ''}
             </button>
           );
         })}
@@ -879,33 +880,33 @@ function IngredientsView({
 
   const plannedRecipes = useMemo(() => recipes.filter((r) => r.planned), [recipes]);
 
-  // Out tab shows both 'out' and 'low' (everything to buy/restock); Have tab shows 'have' and 'low'
-  const allOut = useMemo(
+  // Need shows 'need' + 'low' (everything to buy/restock); Stocked shows 'stocked' + 'low'
+  const needed = useMemo(
     () =>
       ingredients
-        .filter((i) => i.stock_status !== 'have')
+        .filter((i) => i.stock !== 'stocked')
         .sort(
           (a, b) =>
             b.used_in.length - a.used_in.length ||
-            Number(a.stock_status === 'low') - Number(b.stock_status === 'low') ||
+            Number(a.stock === 'low') - Number(b.stock === 'low') ||
             Number(isStaple(b)) - Number(isStaple(a)) ||
             a.name.localeCompare(b.name)
         ),
     [ingredients]
   );
-  const allHave = useMemo(
-    () => ingredients.filter((i) => i.stock_status !== 'out').sort(sortByImpact),
+  const stocked = useMemo(
+    () => ingredients.filter((i) => i.stock !== 'need').sort(sortByImpact),
     [ingredients]
   );
-  const haveUnused = useMemo(
+  const unusedStocked = useMemo(
     () =>
-      allHave
+      stocked
         .filter((i) => !isStaple(i) && i.used_in.length === 0)
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [allHave]
+    [stocked]
   );
 
-  // Global search across both Have and Out when typing in the search box
+  // Global search across all ingredients when typing in the search box
   const searchResults = useMemo(() => {
     if (!q) return [];
     return ingredients
@@ -915,13 +916,13 @@ function IngredientsView({
           i.labels.some((l) => l.toLowerCase().includes(q)) ||
           i.used_in.some((u) => u.toLowerCase().includes(q))
       )
-      .sort((a, b) => Number(a.in_stock) - Number(b.in_stock) || sortByImpact(a, b));
+      .sort((a, b) => Number(a.stock !== 'need') - Number(b.stock !== 'need') || sortByImpact(a, b));
   }, [ingredients, q]);
 
-  // Labels present among Have items (for Have tab filter row)
-  const haveLabels = useMemo(() => {
+  // Labels present among Stocked items (for Stocked tab filter row)
+  const stockedLabels = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const i of allHave) {
+    for (const i of stocked) {
       for (const l of i.labels) {
         counts.set(l, (counts.get(l) ?? 0) + 1);
       }
@@ -929,15 +930,15 @@ function IngredientsView({
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([label]) => label);
-  }, [allHave]);
+  }, [stocked]);
 
-  const filteredHave = useMemo(() => {
-    if (!selectedLabel) return allHave;
-    if (selectedLabel === '__unused__') return haveUnused;
-    return allHave.filter((i) => i.labels.includes(selectedLabel));
-  }, [allHave, haveUnused, selectedLabel]);
+  const filteredStocked = useMemo(() => {
+    if (!selectedLabel) return stocked;
+    if (selectedLabel === '__unused__') return unusedStocked;
+    return stocked.filter((i) => i.labels.includes(selectedLabel));
+  }, [stocked, unusedStocked, selectedLabel]);
 
-  const plannedOutItems = useMemo(() => {
+  const plannedNeeded = useMemo(() => {
     if (!plannedRecipes.length) return [];
     const map = new Map<
       string,
@@ -955,8 +956,7 @@ function IngredientsView({
         if (slot.optional) continue;
         const ids = slot.ingredient_ids.filter((id) => ingMap.has(id));
         if (!ids.length) continue;
-        // Skip only if at least one ingredient in the slot is fully 'have'
-        const hasFull = ids.some((id) => ingMap.get(id)?.stock_status === 'have');
+        const hasFull = ids.some((id) => ingMap.get(id)?.stock === 'stocked');
         if (hasFull) continue;
         const isBucket = ids.length > 1;
         const key = isBucket ? `bucket::${[...ids].sort().join('|')}` : ids[0];
@@ -1027,26 +1027,26 @@ function IngredientsView({
         {!q && (
           <div className="grid grid-cols-2 p-1 rounded-full glass-pill">
             <button
-              onClick={() => setIngView('out')}
+              onClick={() => setIngView('need')}
               className={`py-2 rounded-full text-xs font-semibold transition ${
-                ingView === 'out' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
+                ingView === 'need' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
               }`}
             >
-              Need ({allOut.length})
+              Need ({needed.length})
             </button>
             <button
-              onClick={() => setIngView('have')}
+              onClick={() => setIngView('stocked')}
               className={`py-2 rounded-full text-xs font-semibold transition ${
-                ingView === 'have' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
+                ingView === 'stocked' ? 'bg-[#1c1917] text-white shadow-sm' : 'text-[#57534e]'
               }`}
             >
-              Stocked ({allHave.length})
+              Stocked ({stocked.length})
             </button>
           </div>
         )}
 
         {/* Single Contextual Filter Row */}
-        {!q && ingView === 'out' && (
+        {!q && ingView === 'need' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={onClearPlanned}
@@ -1075,7 +1075,7 @@ function IngredientsView({
           </div>
         )}
 
-        {!q && ingView === 'have' && (haveLabels.length > 0 || haveUnused.length > 0) && (
+        {!q && ingView === 'stocked' && (stockedLabels.length > 0 || unusedStocked.length > 0) && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setSelectedLabel(null)}
@@ -1087,7 +1087,7 @@ function IngredientsView({
             >
               All
             </button>
-            {haveUnused.length > 0 && (
+            {unusedStocked.length > 0 && (
               <button
                 onClick={() =>
                   setSelectedLabel(selectedLabel === '__unused__' ? null : '__unused__')
@@ -1098,10 +1098,10 @@ function IngredientsView({
                     : 'bg-[#b45309]/12 text-[#b45309]'
                 }`}
               >
-                Unused ({haveUnused.length})
+                Unused ({unusedStocked.length})
               </button>
             )}
-            {haveLabels.map((label) => (
+            {stockedLabels.map((label) => (
               <button
                 key={label}
                 onClick={() => setSelectedLabel(selectedLabel === label ? null : label)}
@@ -1119,7 +1119,7 @@ function IngredientsView({
       </header>
 
       <div className="space-y-4">
-        {/* Global Search Results (searches both Have & Out) */}
+        {/* Global Search Results */}
         {q ? (
           <section className="space-y-2">
             <div className="px-1 flex items-center justify-between">
@@ -1138,7 +1138,7 @@ function IngredientsView({
               </div>
             )}
           </section>
-        ) : ingView === 'out' ? (
+        ) : ingView === 'need' ? (
           plannedRecipes.length > 0 ? (
             <section className="space-y-2">
               <div className="px-1 flex items-center justify-between">
@@ -1146,15 +1146,15 @@ function IngredientsView({
                   Needed for {plannedRecipes.length}{' '}
                   {plannedRecipes.length === 1 ? 'recipe' : 'recipes'}
                 </span>
-                <span className="text-xs text-[#78716c]">{plannedOutItems.length}</span>
+                <span className="text-xs text-[#78716c]">{plannedNeeded.length}</span>
               </div>
-              {plannedOutItems.length === 0 ? (
+              {plannedNeeded.length === 0 ? (
                 <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
-                  ✓ You have everything for the selected recipes.
+                  ✓ Everything is stocked for the selected recipes.
                 </div>
               ) : (
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {plannedOutItems.map((it) => {
+                  {plannedNeeded.map((it) => {
                     const forList = Array.from(it.forRecipes);
                     if (it.isBucket) {
                       return (
@@ -1169,10 +1169,15 @@ function IngredientsView({
                               return (
                                 <button
                                   key={id}
-                                  onClick={() => onToggle(id)}
-                                  className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1c1917]/8 text-[#1c1917] active:opacity-70 transition"
+                                  onClick={() => onToggle(id, 'buy')}
+                                  className={`px-3 py-1.5 rounded-full text-xs font-semibold active:opacity-70 transition ${
+                                    ing.stock === 'low'
+                                      ? 'bg-[#b45309]/14 text-[#b45309]'
+                                      : 'bg-[#1c1917]/8 text-[#1c1917]'
+                                  }`}
                                 >
                                   + {ing.name}
+                                  {ing.stock === 'low' ? ' (Low)' : ''}
                                 </button>
                               );
                             })}
@@ -1215,12 +1220,12 @@ function IngredientsView({
                         </div>
                         <span
                           className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                            ing.stock_status === 'low'
+                            ing.stock === 'low'
                               ? 'bg-[#b45309]/14 text-[#b45309]'
                               : 'bg-[#1c1917]/7 text-[#78716c]'
                           }`}
                         >
-                          {ing.stock_status === 'low' ? 'Low' : 'Need'}
+                          {ing.stock === 'low' ? 'Low' : 'Need'}
                         </span>
                       </button>
                     );
@@ -1230,9 +1235,9 @@ function IngredientsView({
             </section>
           ) : (
             <section className="space-y-2">
-              {allOut.length > 0 ? (
+              {needed.length > 0 ? (
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                  {allOut.map((i) => renderRow(i, true, 'buy'))}
+                  {needed.map((i) => renderRow(i, true, 'buy'))}
                 </div>
               ) : (
                 <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
@@ -1243,9 +1248,9 @@ function IngredientsView({
           )
         ) : (
           <section className="space-y-2">
-            {filteredHave.length > 0 ? (
+            {filteredStocked.length > 0 ? (
               <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-                {filteredHave.map((i) => renderRow(i))}
+                {filteredStocked.map((i) => renderRow(i))}
               </div>
             ) : (
               <div className="glass-card rounded-[24px] p-5 text-xs text-[#78716c] text-center">
@@ -1368,16 +1373,16 @@ function IngredientRow({ item, emphasize, onToggle, onDelete, saving }: {
           </div>
           <span
             className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
-              item.stock_status === 'have'
+              item.stock === 'stocked'
                 ? 'bg-[#15803d]/14 text-[#15803d]'
-                : item.stock_status === 'low'
+                : item.stock === 'low'
                   ? 'bg-[#b45309]/14 text-[#b45309]'
                   : 'bg-[#1c1917]/7 text-[#78716c]'
             }`}
           >
-            {item.stock_status === 'have'
+            {item.stock === 'stocked'
               ? 'Stocked'
-              : item.stock_status === 'low'
+              : item.stock === 'low'
                 ? 'Low'
                 : 'Need'}
           </span>

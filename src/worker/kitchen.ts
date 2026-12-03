@@ -3,14 +3,13 @@ import type {
   KitchenState,
   Recipe,
   RecipeSlot,
-  StockStatus,
+  Stock,
 } from '../shared/types';
 
 interface IngredientRow {
   id: string;
   name: string;
-  in_stock: number;
-  stock_status: StockStatus;
+  stock: Stock;
   is_perishable: number;
   labels_json: string;
 }
@@ -44,17 +43,23 @@ interface SlotIngRow {
 }
 
 export function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || `item-${Date.now()}`;
+  return (
+    text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `item-${Date.now()}`
+  );
+}
+
+function normalizeStock(value: unknown, fallback: Stock = 'need'): Stock {
+  return value === 'stocked' || value === 'low' || value === 'need' ? value : fallback;
 }
 
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
-    db.prepare('SELECT id, name, in_stock, stock_status, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
+    db.prepare('SELECT id, name, stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
     db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json, planned FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
@@ -65,15 +70,9 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const slotRows = (slotRes.results ?? []) as SlotRow[];
   const linkRows = (linkRes.results ?? []) as SlotIngRow[];
 
-  const stockMap = new Map<string, boolean>();
+  const stockMap = new Map<string, Stock>();
   for (const row of ingRows) {
-    const status: StockStatus =
-      row.stock_status === 'have' || row.stock_status === 'low' || row.stock_status === 'out'
-        ? row.stock_status
-        : row.in_stock
-          ? 'have'
-          : 'out';
-    stockMap.set(row.id, status !== 'out');
+    stockMap.set(row.id, normalizeStock(row.stock));
   }
 
   const slotIngs = new Map<string, string[]>();
@@ -89,7 +88,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
 
   for (const s of slotRows) {
     const ids = slotIngs.get(s.id) ?? [];
-    const satisfied = ids.some((id) => stockMap.get(id) === true);
+    const stocked = ids.some((id) => stockMap.get(id) !== 'need' && stockMap.has(id));
     const slot: RecipeSlot = {
       id: s.id,
       label: s.label,
@@ -97,7 +96,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
       optional: Boolean(s.optional),
       sort_order: s.sort_order,
       ingredient_ids: ids,
-      satisfied,
+      stocked,
     };
     const arr = slotsByRecipe.get(s.recipe_id) ?? [];
     arr.push(slot);
@@ -117,23 +116,17 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     let labels: string[] = [];
     try {
       const parsed = JSON.parse(row.labels_json);
-      if (Array.isArray(parsed)) labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+      if (Array.isArray(parsed)) {
+        labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+      }
     } catch {
       labels = [];
     }
 
-    const stock_status: StockStatus =
-      row.stock_status === 'have' || row.stock_status === 'low' || row.stock_status === 'out'
-        ? row.stock_status
-        : row.in_stock
-          ? 'have'
-          : 'out';
-
     return {
       id: row.id,
       name: row.name,
-      in_stock: stock_status !== 'out',
-      stock_status,
+      stock: normalizeStock(row.stock),
       is_perishable: Boolean(row.is_perishable),
       labels,
       used_in: Array.from(ingUsedIn.get(row.id) ?? []),
@@ -148,9 +141,10 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
       const slots = slotsByRecipe.get(row.id) ?? [];
       const required = slots.filter((s) => !s.optional);
       const total_required = required.length;
-      const have_required = required.filter((s) => s.satisfied).length;
-      const missing_required = total_required - have_required;
-      const completion_pct = total_required === 0 ? 100 : Math.round((have_required / total_required) * 100);
+      const stocked_required = required.filter((s) => s.stocked).length;
+      const needed_required = total_required - stocked_required;
+      const completion_pct =
+        total_required === 0 ? 100 : Math.round((stocked_required / total_required) * 100);
 
       let steps: string[] = [];
       try {
@@ -163,7 +157,9 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
       let labels: string[] = [];
       try {
         const parsed = JSON.parse(row.labels_json);
-        if (Array.isArray(parsed)) labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+        if (Array.isArray(parsed)) {
+          labels = parsed.map((x) => String(x).toLowerCase().trim()).filter(Boolean);
+        }
       } catch {
         labels = [];
       }
@@ -182,8 +178,8 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
         planned: Boolean(row.planned),
         slots,
         total_required,
-        have_required,
-        missing_required,
+        stocked_required,
+        needed_required,
         completion_pct,
       };
     });
@@ -192,19 +188,19 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const stockedInSlot = (slotId: string) =>
     (sdSlots.find((s) => s.id === slotId)?.ingredient_ids ?? [])
       .map((id) => ingById.get(id))
-      .filter((i): i is Ingredient => Boolean(i && i.in_stock));
+      .filter((i): i is Ingredient => Boolean(i && i.stock !== 'need'));
 
   const proteins = stockedInSlot('simple-dinner::protein');
   const carbs = stockedInSlot('simple-dinner::carb');
-  const bases = stockedInSlot('simple-dinner::salad');
+  const salads = stockedInSlot('simple-dinner::salad');
   const sauces = stockedInSlot('simple-dinner::sauce');
 
   return {
     recipes,
     ingredients,
     simple_dinner: {
-      ready: bases.length > 0 && proteins.length > 0 && carbs.length > 0,
-      bases,
+      ready: salads.length > 0 && proteins.length > 0 && carbs.length > 0,
+      salads,
       proteins,
       carbs,
       sauces,
@@ -214,8 +210,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
 
 export interface StockUpdate {
   id: string;
-  stock_status?: StockStatus;
-  in_stock?: boolean;
+  stock: Stock;
 }
 
 export async function setIngredientsStock(
@@ -223,18 +218,11 @@ export async function setIngredientsStock(
   updates: StockUpdate[]
 ): Promise<void> {
   if (!updates.length) return;
-  const stmts = updates.map((u) => {
-    const status: StockStatus =
-      u.stock_status === 'have' || u.stock_status === 'low' || u.stock_status === 'out'
-        ? u.stock_status
-        : u.in_stock
-          ? 'have'
-          : 'out';
-    const inStock = status === 'out' ? 0 : 1;
-    return db
-      .prepare("UPDATE ingredients SET stock_status = ?, in_stock = ?, updated_at = datetime('now') WHERE id = ?")
-      .bind(status, inStock, u.id);
-  });
+  const stmts = updates.map((u) =>
+    db
+      .prepare("UPDATE ingredients SET stock = ?, updated_at = datetime('now') WHERE id = ?")
+      .bind(normalizeStock(u.stock), u.id)
+  );
   await db.batch(stmts);
 }
 
@@ -254,8 +242,7 @@ export async function setRecipesPlanned(
 export interface UpsertIngredientInput {
   id?: string;
   name: string;
-  in_stock?: boolean;
-  stock_status?: StockStatus;
+  stock?: Stock;
   is_perishable?: boolean;
   labels?: string[];
 }
@@ -268,21 +255,14 @@ export async function upsertIngredient(
   const labels = Array.from(
     new Set((input.labels ?? []).map((l) => l.toLowerCase().trim()).filter(Boolean))
   );
-  const status: StockStatus =
-    input.stock_status === 'have' || input.stock_status === 'low' || input.stock_status === 'out'
-      ? input.stock_status
-      : input.in_stock === false
-        ? 'out'
-        : 'have';
-  const inStock = status === 'out' ? 0 : 1;
+  const stock = normalizeStock(input.stock, 'stocked');
   await db
     .prepare(
-      `INSERT INTO ingredients (id, name, in_stock, stock_status, is_perishable, labels_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO ingredients (id, name, stock, is_perishable, labels_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
-         in_stock = excluded.in_stock,
-         stock_status = excluded.stock_status,
+         stock = excluded.stock,
          is_perishable = excluded.is_perishable,
          labels_json = excluded.labels_json,
          updated_at = datetime('now')`
@@ -290,8 +270,7 @@ export async function upsertIngredient(
     .bind(
       id,
       input.name.trim(),
-      inStock,
-      status,
+      stock,
       input.is_perishable === false ? 0 : 1,
       JSON.stringify(labels)
     )
@@ -364,11 +343,10 @@ export async function saveRecipe(db: D1Database, input: SaveRecipeInput): Promis
         .bind(slotId, id, slot.label, slot.amount ?? '', slot.optional ? 1 : 0, idx + 1)
     );
     for (const ingId of slot.ingredient_ids) {
-      // Ensure ingredient exists if referenced by a new recipe
       stmts.push(
         db
-          .prepare('INSERT OR IGNORE INTO ingredients (id, name, category, in_stock) VALUES (?, ?, ?, 0)')
-          .bind(ingId, ingId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), 'Pantry')
+          .prepare("INSERT OR IGNORE INTO ingredients (id, name, stock) VALUES (?, ?, 'need')")
+          .bind(ingId, ingId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))
       );
       stmts.push(
         db

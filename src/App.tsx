@@ -20,6 +20,27 @@ const AURAS = {
   },
 };
 
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-[#1c1917]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return (
+        <em key={idx} className="italic text-[#57534e]">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 export default function App() {
   const [data, setData] = useState<KitchenState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -582,15 +603,27 @@ export default function App() {
                 <div className="px-1 text-xs font-semibold uppercase tracking-wider text-[#78716c]">
                   Steps
                 </div>
-                <div className="glass-card rounded-[26px] p-4 space-y-3.5">
-                  {openRecipe.steps.map((step, i) => (
-                    <div key={i} className="flex items-start gap-3 text-sm leading-relaxed">
-                      <span className="w-5 h-5 rounded-full bg-[#1c1917]/8 text-[#57534e] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
-                        {i + 1}
-                      </span>
-                      <span className="text-[#1c1917]">{step}</span>
-                    </div>
-                  ))}
+                <div className="glass-card rounded-[26px] p-4 space-y-4">
+                  {openRecipe.steps.map((step, i) => {
+                    const nlIdx = step.indexOf('\n');
+                    const heading = nlIdx > -1 ? step.slice(0, nlIdx) : null;
+                    const body = nlIdx > -1 ? step.slice(nlIdx + 1) : step;
+                    return (
+                      <div key={i} className="flex items-start gap-3 text-sm leading-relaxed">
+                        <span className="w-5 h-5 rounded-full bg-[#1c1917]/8 text-[#57534e] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          {heading && (
+                            <div className="font-semibold text-[#1c1917] tracking-tight">
+                              {heading}
+                            </div>
+                          )}
+                          <div className="text-[#44403c]">{renderInlineMarkdown(body)}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
                   {openRecipe.notes && (
                     <p className="pt-2 border-t hairline text-xs text-[#6b6661] leading-relaxed">
                       {openRecipe.notes}

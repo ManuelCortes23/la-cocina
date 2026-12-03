@@ -24,6 +24,7 @@ interface RecipeRow {
   steps_json: string;
   notes: string;
   labels_json: string;
+  planned: number;
 }
 
 interface SlotRow {
@@ -52,7 +53,7 @@ export function slugify(text: string): string {
 export async function getKitchenState(db: D1Database): Promise<KitchenState> {
   const [ingRes, recRes, slotRes, linkRes] = await db.batch([
     db.prepare('SELECT id, name, in_stock, is_perishable, labels_json FROM ingredients ORDER BY name ASC'),
-    db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json FROM recipes ORDER BY title ASC'),
+    db.prepare('SELECT id, title, subtitle, time_label, servings, image_url, tint, steps_json, notes, labels_json, planned FROM recipes ORDER BY title ASC'),
     db.prepare('SELECT id, recipe_id, label, amount, optional, sort_order FROM recipe_slots ORDER BY sort_order ASC, id ASC'),
     db.prepare('SELECT slot_id, ingredient_id FROM recipe_slot_ingredients'),
   ]);
@@ -162,6 +163,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
         steps,
         notes: row.notes,
         labels,
+        planned: Boolean(row.planned),
         slots,
         total_required,
         have_required,
@@ -203,6 +205,19 @@ export async function setIngredientsStock(
     db
       .prepare("UPDATE ingredients SET in_stock = ?, updated_at = datetime('now') WHERE id = ?")
       .bind(u.in_stock ? 1 : 0, u.id)
+  );
+  await db.batch(stmts);
+}
+
+export async function setRecipesPlanned(
+  db: D1Database,
+  updates: Array<{ id: string; planned: boolean }>
+): Promise<void> {
+  if (!updates.length) return;
+  const stmts = updates.map((u) =>
+    db
+      .prepare('UPDATE recipes SET planned = ? WHERE id = ?')
+      .bind(u.planned ? 1 : 0, u.id)
   );
   await db.batch(stmts);
 }

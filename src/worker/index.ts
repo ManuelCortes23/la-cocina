@@ -5,6 +5,7 @@ import {
   runRawSql,
   saveRecipe,
   setIngredientsStock,
+  setRecipesPlanned,
   upsertIngredient,
   type SaveRecipeInput,
   type UpsertIngredientInput,
@@ -44,6 +45,13 @@ app.post('/api/ingredients', async (c) => {
 
 app.delete('/api/ingredients/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM ingredients WHERE id = ?').bind(c.req.param('id')).run();
+  const state = await getKitchenState(c.env.DB);
+  return c.json(state);
+});
+
+app.post('/api/recipes/planned', async (c) => {
+  const body = await c.req.json<{ updates: Array<{ id: string; planned: boolean }> }>();
+  await setRecipesPlanned(c.env.DB, body.updates ?? []);
   const state = await getKitchenState(c.env.DB);
   return c.json(state);
 });

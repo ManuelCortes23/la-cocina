@@ -28,6 +28,7 @@ export interface Recipe {
   steps: string[];
   notes: string;
   labels: string[];
+  planned: boolean;
   slots: RecipeSlot[];
   total_required: number;
   have_required: number;

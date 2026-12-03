@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChefHat, Plus, Search, Sparkles, Utensils } from 'lucide-react';
-import { createIngredient, fetchKitchenState, updateStock } from './api';
+import { createIngredient, fetchKitchenState, updatePlanned, updateStock } from './api';
 import type { Ingredient, KitchenState, Recipe, RecipeSlot } from './shared/types';
 
 type Tab = 'recipes' | 'ingredients';
@@ -123,6 +123,45 @@ export default function App() {
 
     try {
       const fresh = await updateStock([{ id, in_stock: nextVal }]);
+      setData(fresh);
+    } catch {
+      const fresh = await fetchKitchenState().catch(() => null);
+      if (fresh) setData(fresh);
+    }
+  }
+
+  async function handleTogglePlanned(id: string) {
+    if (!data) return;
+    const rec = data.recipes.find((r) => r.id === id);
+    if (!rec) return;
+    const nextVal = !rec.planned;
+
+    setData({
+      ...data,
+      recipes: data.recipes.map((r) => (r.id === id ? { ...r, planned: nextVal } : r)),
+    });
+
+    try {
+      const fresh = await updatePlanned([{ id, planned: nextVal }]);
+      setData(fresh);
+    } catch {
+      const fresh = await fetchKitchenState().catch(() => null);
+      if (fresh) setData(fresh);
+    }
+  }
+
+  async function handleClearPlanned() {
+    if (!data) return;
+    const planned = data.recipes.filter((r) => r.planned);
+    if (!planned.length) return;
+
+    setData({
+      ...data,
+      recipes: data.recipes.map((r) => ({ ...r, planned: false })),
+    });
+
+    try {
+      const fresh = await updatePlanned(planned.map((r) => ({ id: r.id, planned: false })));
       setData(fresh);
     } catch {
       const fresh = await fetchKitchenState().catch(() => null);
@@ -374,6 +413,8 @@ export default function App() {
         {data && tab === 'ingredients' && (
           <IngredientsView
             ingredients={data.ingredients}
+            recipes={data.recipes}
+            ingMap={ingMap}
             ingView={ingView}
             setIngView={setIngView}
             selectedLabel={selectedLabel}
@@ -382,6 +423,8 @@ export default function App() {
             setSearch={setSearch}
             saving={saving}
             onToggle={handleToggleStock}
+            onTogglePlanned={handleTogglePlanned}
+            onClearPlanned={handleClearPlanned}
             onAdd={handleAddIngredient}
           />
         )}
@@ -773,6 +816,8 @@ function SlotRow({
 
 function IngredientsView({
   ingredients,
+  recipes,
+  ingMap,
   ingView,
   setIngView,
   selectedLabel,
@@ -781,9 +826,13 @@ function IngredientsView({
   setSearch,
   saving,
   onToggle,
+  onTogglePlanned,
+  onClearPlanned,
   onAdd,
 }: {
   ingredients: Ingredient[];
+  recipes: Recipe[];
+  ingMap: Map<string, Ingredient>;
   ingView: IngView;
   setIngView: (v: IngView) => void;
   selectedLabel: string | null;
@@ -792,9 +841,63 @@ function IngredientsView({
   setSearch: (v: string) => void;
   saving: boolean;
   onToggle: (id: string) => void;
+  onTogglePlanned: (id: string) => void;
+  onClearPlanned: () => void;
   onAdd: (e: React.FormEvent) => void;
 }) {
   const q = search.trim().toLowerCase();
+
+  const plannedRecipes = useMemo(() => recipes.filter((r) => r.planned), [recipes]);
+
+  const plannedOutItems = useMemo(() => {
+    if (!plannedRecipes.length) return [];
+    const map = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        isBucket: boolean;
+        ingredientIds: string[];
+        forRecipes: Set<string>;
+      }
+    >();
+
+    for (const r of plannedRecipes) {
+      for (const slot of r.slots) {
+        if (slot.optional || slot.satisfied) continue;
+        const ids = slot.ingredient_ids.filter((id) => ingMap.has(id));
+        if (!ids.length) continue;
+        const isBucket = ids.length > 1;
+        const key = isBucket ? `bucket::${[...ids].sort().join('|')}` : ids[0];
+        const existing = map.get(key) ?? {
+          key,
+          label: isBucket ? slot.label : ingMap.get(ids[0])?.name ?? slot.label,
+          isBucket,
+          ingredientIds: ids,
+          forRecipes: new Set<string>(),
+        };
+        existing.forRecipes.add(r.title);
+        map.set(key, existing);
+      }
+    }
+
+    return Array.from(map.values())
+      .filter((item) => {
+        if (selectedLabel) {
+          const matchesLabel = item.ingredientIds.some((id) =>
+            ingMap.get(id)?.labels.includes(selectedLabel)
+          );
+          if (!matchesLabel) return false;
+        }
+        if (!q) return true;
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.ingredientIds.some((id) => ingMap.get(id)?.name.toLowerCase().includes(q)) ||
+          Array.from(item.forRecipes).some((t) => t.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => b.forRecipes.size - a.forRecipes.size || a.label.localeCompare(b.label));
+  }, [plannedRecipes, ingMap, selectedLabel, q]);
 
   const allLabels = useMemo(() => {
     const counts = new Map<string, number>();
@@ -849,7 +952,10 @@ function IngredientsView({
 
   const pills: Array<{ id: IngView; label: string }> = [
     { id: 'all', label: 'All' },
-    { id: 'out', label: `Out (${outAll.length})` },
+    {
+      id: 'out',
+      label: `Out (${plannedRecipes.length ? plannedOutItems.length : outAll.length})`,
+    },
     { id: 'have', label: `Have (${haveAll.length})` },
     { id: 'unused', label: `Unused (${haveUnused.length})` },
   ];
@@ -1018,19 +1124,138 @@ function IngredientsView({
         )}
 
         {ingView === 'out' && (
-          <section className="space-y-2">
-            <div className="px-1 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                Out
-              </span>
-              <span className="text-xs text-[#78716c]">{outAll.length}</span>
-            </div>
-            <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
-              {outAll.map((i) => (
-                <Row key={i.id} item={i} emphasize />
-              ))}
-            </div>
-          </section>
+          <div className="space-y-4">
+            {/* Recipe-oriented multi-select pills (persisted in D1) */}
+            <section className="space-y-2">
+              <div className="px-1 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#78716c]">
+                  Filter by recipes
+                </span>
+                {plannedRecipes.length > 0 && (
+                  <button
+                    onClick={onClearPlanned}
+                    className="text-xs font-semibold text-[#78716c] underline underline-offset-2"
+                  >
+                    Clear ({plannedRecipes.length})
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {recipes.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => onTogglePlanned(r.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                      r.planned
+                        ? 'bg-[#1c1917] text-white shadow-sm'
+                        : 'glass-pill text-[#57534e]'
+                    }`}
+                  >
+                    {r.planned ? '✓ ' : ''}
+                    {r.title}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {plannedRecipes.length > 0 ? (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    Out for selected recipes
+                  </span>
+                  <span className="text-xs text-[#78716c]">{plannedOutItems.length}</span>
+                </div>
+                {plannedOutItems.length === 0 ? (
+                  <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
+                    ✓ You have everything for the selected recipes.
+                  </div>
+                ) : (
+                  <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                    {plannedOutItems.map((it) => {
+                      const forList = Array.from(it.forRecipes);
+                      if (it.isBucket) {
+                        return (
+                          <div key={it.key} className="px-4 py-3 space-y-2">
+                            <div className="text-xs font-semibold text-[#b45309]">
+                              Pick 1 · {forList.join(' + ')}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {it.ingredientIds.map((id) => {
+                                const ing = ingMap.get(id);
+                                if (!ing) return null;
+                                return (
+                                  <button
+                                    key={id}
+                                    onClick={() => onToggle(id)}
+                                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1c1917]/8 text-[#1c1917] active:opacity-70 transition"
+                                  >
+                                    + {ing.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const ing = ingMap.get(it.ingredientIds[0]);
+                      if (!ing) return null;
+                      return (
+                        <button
+                          key={it.key}
+                          onClick={() => onToggle(ing.id)}
+                          className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition active:opacity-70"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sm font-semibold text-[#1c1917] truncate">
+                                {ing.name}
+                              </span>
+                              {ing.labels.map((label) => (
+                                <span
+                                  key={label}
+                                  className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#1c1917]/8 text-[#57534e] uppercase shrink-0"
+                                >
+                                  {label}
+                                </span>
+                              ))}
+                            </div>
+                            <div
+                              className={`text-xs mt-0.5 truncate ${
+                                forList.length > 1
+                                  ? 'text-[#0369a1] font-semibold'
+                                  : 'text-[#78716c]'
+                              }`}
+                            >
+                              For {forList.join(' + ')}
+                            </div>
+                          </div>
+                          <span className="px-3 py-1 rounded-full text-xs font-semibold shrink-0 bg-[#1c1917]/7 text-[#78716c]">
+                            Out
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="space-y-2">
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
+                    Out
+                  </span>
+                  <span className="text-xs text-[#78716c]">{outAll.length}</span>
+                </div>
+                <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
+                  {outAll.map((i) => (
+                    <Row key={i.id} item={i} emphasize />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         )}
 
         {ingView === 'have' && (

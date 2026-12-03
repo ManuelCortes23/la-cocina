@@ -18,6 +18,18 @@ export async function updateStock(
   return res.json();
 }
 
+export async function updatePlanned(
+  updates: Array<{ id: string; planned: boolean }>
+): Promise<KitchenState> {
+  const res = await fetch('/api/recipes/planned', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ updates }),
+  });
+  if (!res.ok) throw new Error(`Failed to update planned recipes (${res.status})`);
+  return res.json();
+}
+
 export async function createIngredient(input: {
   name: string;
   in_stock?: boolean;

@@ -8,7 +8,7 @@ import {
 
 const SCHEMA_SUMMARY = `SQLite tables in La Cocina (Cloudflare D1):
 - ingredients(id TEXT PK, name TEXT, in_stock INT 0/1, is_perishable INT 0/1, labels_json TEXT JSON array of arbitrary lowercase labels e.g. ["produce","carb"], updated_at TEXT)
-  Special labels: "protein", "carb", "base", "sauce" power Simple Dinners; "staple" marks Pantry Staples. Any other label is allowed.
+  Special labels: "protein", "carb", "salad", "sauce" power Simple Dinners; "staple" marks Pantry Staples. Any other label is allowed.
 - recipes(id TEXT PK, title TEXT, subtitle TEXT, time_label TEXT, servings TEXT, image_url TEXT, tint TEXT, steps_json TEXT, notes TEXT, created_at TEXT)
 - recipe_slots(id TEXT PK, recipe_id TEXT FK, label TEXT, amount TEXT, optional INT 0/1, sort_order INT)
 - recipe_slot_ingredients(slot_id TEXT FK, ingredient_id TEXT FK) -- multiple rows per slot = OR bucket (any 1 satisfies the slot)`;

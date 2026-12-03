@@ -103,7 +103,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     }
   }
 
-  const SIMPLE_ROLES = new Set(['protein', 'carb', 'base', 'sauce']);
+  const SIMPLE_ROLES = new Set(['protein', 'carb', 'salad', 'sauce']);
 
   const ingredients: Ingredient[] = ingRows.map((row) => {
     let labels: string[] = [];
@@ -163,7 +163,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     };
   });
 
-  const bases = ingredients.filter((i) => i.in_stock && i.labels.includes('base'));
+  const bases = ingredients.filter((i) => i.in_stock && i.labels.includes('salad'));
   const proteins = ingredients.filter((i) => i.in_stock && i.labels.includes('protein'));
   const carbs = ingredients.filter((i) => i.in_stock && i.labels.includes('carb'));
   const sauces = ingredients.filter((i) => i.in_stock && i.labels.includes('sauce'));

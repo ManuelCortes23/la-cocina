@@ -603,7 +603,7 @@ function SimpleDinnerCard({
       <div className="glass-card rounded-[28px] p-5 text-center space-y-1.5">
         <div className="text-sm font-semibold text-[#1c1917]">No Simple Dinner Ready</div>
         <p className="text-xs text-[#6b6661] leading-relaxed">
-          Simple dinners appear automatically once you have Salad greens + at least one Protein and
+          Simple dinners appear automatically once you have at least one Salad item, one Protein, and
           one Carb in stock.
         </p>
       </div>

@@ -7,9 +7,14 @@
   "theme_color": "#f6f3ee",
   "icons": [
     {
-      "src": "/images/pabellon.jpg",
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png"
     }
   ]
 }

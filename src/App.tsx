@@ -920,9 +920,9 @@ function IngredientsView({
         .filter((i) => i.stock !== 'stocked')
         .sort(
           (a, b) =>
+            Number(isStaple(b)) - Number(isStaple(a)) ||
             b.used_in.length - a.used_in.length ||
             Number(a.stock === 'low') - Number(b.stock === 'low') ||
-            Number(isStaple(b)) - Number(isStaple(a)) ||
             a.name.localeCompare(b.name)
         ),
     [ingredients]

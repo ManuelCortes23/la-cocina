@@ -1005,10 +1005,22 @@ function IngredientsView({
       }
     }
 
+    const visibleIds = new Set(Array.from(map.values()).flatMap((row) => row.ingredientIds));
+    for (const staple of needed.filter(isStaple)) {
+      if (visibleIds.has(staple.id)) continue;
+      map.set(staple.id, {
+        key: staple.id,
+        label: staple.name,
+        isBucket: false,
+        ingredientIds: [staple.id],
+        forRecipes: new Set<string>(),
+      });
+    }
+
     return Array.from(map.values()).sort(
       (a, b) => b.forRecipes.size - a.forRecipes.size || a.label.localeCompare(b.label)
     );
-  }, [plannedRecipes, ingMap]);
+  }, [plannedRecipes, ingMap, needed]);
 
   function renderRow(item: Ingredient, emphasize = false, mode: 'buy' | 'cycle' = 'cycle') {
     return (
@@ -1176,14 +1188,13 @@ function IngredientsView({
             <section className="space-y-2">
               <div className="px-1 flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#57534e]">
-                  Needed for {plannedRecipes.length}{' '}
-                  {plannedRecipes.length === 1 ? 'recipe' : 'recipes'}
+                  Recipe needs and staples
                 </span>
                 <span className="text-xs text-[#78716c]">{plannedNeeded.length}</span>
               </div>
               {plannedNeeded.length === 0 ? (
                 <div className="glass-card rounded-[24px] p-5 text-xs font-semibold text-[#15803d] text-center">
-                  ✓ Everything is stocked for the selected recipes.
+                  ✓ Selected recipes and pantry staples are stocked.
                 </div>
               ) : (
                 <div className="glass-card rounded-[26px] divide-y hairline overflow-hidden">
@@ -1248,7 +1259,7 @@ function IngredientsView({
                                 : 'text-[#78716c]'
                             }`}
                           >
-                            For {forList.join(' + ')}
+                            {forList.length ? `For ${forList.join(' + ')}` : 'Pantry staple'}
                           </div>
                         </div>
                         <span

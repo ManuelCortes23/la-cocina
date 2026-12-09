@@ -907,8 +907,8 @@ function IngredientsView({
   const isStaple = (i: Ingredient) => i.labels.includes('staple');
 
   const sortByImpact = (a: Ingredient, b: Ingredient) =>
-    b.used_in.length - a.used_in.length ||
     Number(isStaple(b)) - Number(isStaple(a)) ||
+    b.used_in.length - a.used_in.length ||
     a.name.localeCompare(b.name);
 
   const plannedRecipes = useMemo(() => recipes.filter((r) => r.planned), [recipes]);
@@ -1017,8 +1017,17 @@ function IngredientsView({
       });
     }
 
+    const isRowStaple = (row: { ingredientIds: string[] }) =>
+      row.ingredientIds.some((id) => {
+        const ing = ingMap.get(id);
+        return ing ? isStaple(ing) : false;
+      });
+
     return Array.from(map.values()).sort(
-      (a, b) => b.forRecipes.size - a.forRecipes.size || a.label.localeCompare(b.label)
+      (a, b) =>
+        Number(isRowStaple(b)) - Number(isRowStaple(a)) ||
+        b.forRecipes.size - a.forRecipes.size ||
+        a.label.localeCompare(b.label)
     );
   }, [plannedRecipes, ingMap, needed]);
 

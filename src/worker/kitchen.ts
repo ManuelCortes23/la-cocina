@@ -199,7 +199,7 @@ export async function getKitchenState(db: D1Database): Promise<KitchenState> {
     recipes,
     ingredients,
     simple_dinner: {
-      ready: salads.length > 0 && proteins.length > 0 && carbs.length > 0,
+      ready: salads.length >= 2 && proteins.length > 0 && carbs.length > 0,
       salads,
       proteins,
       carbs,
